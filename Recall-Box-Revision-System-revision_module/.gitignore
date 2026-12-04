@@ -1,0 +1,45 @@
+# Python Virtual Environment
+
+
+
+.venv/
+venv/
+env/
+
+# Python Cache
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Django Database
+db.sqlite3
+db.sqlite3-journal
+*.db
+*.sqlite3
+
+# Environment Variables and Secrets
+.env
+.env.*
+.ai_config.json
+.session.json
+
+# Local documents and uploaded files
+*.pdf
+uploaded_pdfs/
+
+# IDE Settings
+.idea/
+
+# Log Files
+*.log
+
+# Temporary Testing Files
+parsed_questions.json
+
+# Operating System Files
+.DS_Store
+Thumbs.db
+
+# Temporary Files
+*.tmp
+*.bak
