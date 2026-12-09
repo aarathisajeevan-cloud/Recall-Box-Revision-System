@@ -66,6 +66,7 @@ def clean_text(text):
 
     text = text.replace("\xa0", " ")
     text = text.replace("\uf0b7", " ")
+    text = re.sub(r'(?im)^\s*---\s*Page\s+\d+\s*---\s*$', '', text)
 
     text = re.sub(r'[ \t]+', ' ', text)
 
@@ -83,8 +84,8 @@ def extract_answer_key(text):
     answer_key = {}
 
     patterns = [
-        r'(?im)^\s*(\d{1,3})\s*[-.):]\s*([A-D])\s*$',
-        r'(?im)^\s*(?:Q(?:uestion)?\s*)?(\d{1,3})\s*[:\-]\s*([A-D])\s*$'
+        r'(?im)^\s*(\d{1,3})\s*[-.):]\s*[\(\[]?([A-D])[\)\]]?\s*$',
+        r'(?im)^\s*(?:Q(?:uestion)?\.?\s*)?(\d{1,3})\s*[:\-.)]\s*[\(\[]?([A-D])[\)\]]?\s*$'
     ]
 
     for pattern in patterns:
@@ -95,6 +96,20 @@ def extract_answer_key(text):
 
             answer_key[int(number)] = answer.upper()
 
+    # Also support multi-column or comma-separated answer keys after an Answer Key header
+    key_section_match = re.search(
+        r'(?is)(?:^|\n)\s*(?:answer\s*key|answers)\s*[:\-]?\s*\n(.*)',
+        text
+    )
+    if key_section_match:
+        key_section = key_section_match.group(1)
+        inline_matches = re.findall(
+            r'(?i)(?:Q(?:uestion)?\.?\s*)?(\d{1,3})\s*[-.):]\s*[\(\[]?([A-D])[\)\]]?(?=\s|,|;|$)',
+            key_section
+        )
+        for number, answer in inline_matches:
+            answer_key.setdefault(int(number), answer.upper())
+
     return answer_key
 
 
@@ -104,8 +119,14 @@ def extract_answer_key(text):
 
 def split_question_blocks(text):
 
+    # Strip trailing Answer Key section so it does not pollute the last question
+    text = re.split(
+        r'(?im)(?:^|\n)\s*(?:answer\s*key|answers)\s*[:\-]?\s*(?:\n|$)',
+        text
+    )[0]
+
     pattern = re.compile(
-        r'(?im)^[ \t]*(?:question\s*|q\s*)?'
+        r'(?im)^[ \t]*(?:question\s*|q\.?[ \t]*)?'
         r'(\d{1,3})[.)\:][ \t]+'
     )
 
@@ -175,7 +196,7 @@ def extract_options(block):
 
         # Remove answer and explanation sections
         option_text = re.split(
-            r'(?im)^\s*(?:answer|correct answer|explanation|solution)\s*:',
+            r'(?im)^\s*(?:answer|correct\s+answer|correct\s+option|ans|explanation|solution|reason|detailed\s+explanation)\s*[:\-]',
             option_text
         )[0]
 
@@ -191,8 +212,8 @@ def extract_options(block):
 def extract_correct_answer(block):
 
     pattern = re.compile(
-        r'(?im)^\s*(?:correct\s+answer|answer|ans)'
-        r'\s*[:\-]\s*(?:option\s*)?[\(\[]?([A-D])[\)\]]?'
+        r'(?im)^\s*(?:correct\s+answer|correct\s+option|answer|ans)'
+        r'\s*[:\-]\s*(?:option\s*)?[\(\[]?([A-D])[\)\]]?(?:[.)\s]|$)'
     )
 
     match = pattern.search(block)

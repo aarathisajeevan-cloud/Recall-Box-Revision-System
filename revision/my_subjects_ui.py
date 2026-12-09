@@ -2,9 +2,13 @@ import customtkinter as ctk
 from tkinter import messagebox, filedialog
 import os
 
-from django.contrib.admin import options
 from pdf_question_extractor import extract_pdf_text, parse_questions
-from api_client import (get_bank_questions, save_questions,get_revision_subjects,get_revision_topics,add_revision_topic,create_question_bank,get_question_banks,update_question)
+from api_client import (
+    get_bank_questions, save_questions, get_revision_subjects,
+    get_revision_topics, add_revision_topic, create_question_bank,
+    get_question_banks, update_question, delete_revision_topic,
+    delete_question_bank, delete_question
+)
 
 
 # ---------------- CONFIGURATION ----------------
@@ -119,7 +123,7 @@ def show_subjects_page():
         command=add_subject
     ).pack(anchor="e", pady=(0, 20))
 
-    subject_container = ctk.CTkFrame(
+    subject_container = ctk.CTkScrollableFrame(
         main,
         fg_color="transparent"
     )
@@ -271,10 +275,16 @@ def show_subject_details(subject):
     ).pack(anchor="e", pady=10)
 
     # Display Topics
+    topics_container = ctk.CTkScrollableFrame(
+        main,
+        fg_color="transparent"
+    )
+    topics_container.pack(fill="both", expand=True)
+
     if not subject["topics"]:
 
         ctk.CTkLabel(
-            main,
+            topics_container,
             text="No topics added yet. Click '+ Add Topic' to get started.",
             font=("Arial", 15),
             text_color=MUTED
@@ -285,7 +295,7 @@ def show_subject_details(subject):
         for topic in subject["topics"]:
 
             topic_card = ctk.CTkFrame(
-                main,
+                topics_container,
                 fg_color=WHITE,
                 corner_radius=12,
                 height=80
@@ -303,12 +313,40 @@ def show_subject_details(subject):
 
             ctk.CTkButton(
                 topic_card,
+                text="Delete",
+                width=80,
+                fg_color="#FDECEC",
+                hover_color="#FAD2D2",
+                text_color="#E74C3C",
+                command=lambda t=topic, s=subject: confirm_delete_topic(t, s)
+            ).pack(side="right", padx=(5, 20))
+
+            ctk.CTkButton(
+                topic_card,
                 text="Open Topic →",
                 fg_color=LIGHT_PURPLE,
                 hover_color="#DCD4FF",
                 text_color=PURPLE,
                 command=lambda t=topic, s=subject: show_topic_details(t, s)
-            ).pack(side="right", padx=20)
+            ).pack(side="right", padx=5)
+
+
+def confirm_delete_topic(topic, subject):
+
+    confirm = messagebox.askyesno(
+        "Delete Topic",
+        f"Delete topic '{topic['name']}'? This cannot be undone."
+    )
+    if not confirm:
+        return
+
+    result = delete_revision_topic(topic["id"])
+    if "error" in result:
+        messagebox.showerror("Delete Failed", str(result["error"]))
+        return
+
+    subject["topics"] = [t for t in subject["topics"] if t["id"] != topic["id"]]
+    show_subject_details(subject)
 # ---------------- ADD TOPIC ----------------
 
 def add_topic(subject):
@@ -450,11 +488,17 @@ def show_topic_details(topic, subject):
 
     banks = result.get("banks", [])
 
+    banks_container = ctk.CTkScrollableFrame(
+        main,
+        fg_color="transparent"
+    )
+    banks_container.pack(fill="both", expand=True)
+
     if not banks:
 
         ctk.CTkLabel(
-            main,
-            text="No question banks uploaded yet.",
+            banks_container,
+            text="No question banks uploaded yet.\nClick 'Upload New Question Bank' to extract MCQs from a PDF.",
             font=("Arial", 14),
             text_color=MUTED
         ).pack(pady=30)
@@ -464,7 +508,7 @@ def show_topic_details(topic, subject):
         for bank in banks:
 
             bank_card = ctk.CTkFrame(
-                main,
+                banks_container,
                 fg_color=WHITE,
                 corner_radius=12,
                 height=90
@@ -482,6 +526,16 @@ def show_topic_details(topic, subject):
 
             ctk.CTkButton(
                 bank_card,
+                text="Delete",
+                width=80,
+                fg_color="#FDECEC",
+                hover_color="#FAD2D2",
+                text_color="#E74C3C",
+                command=lambda b=bank: confirm_delete_bank(b, topic, subject)
+            ).pack(side="right", padx=(5, 20))
+
+            ctk.CTkButton(
+                bank_card,
                 text="View Questions →",
                 fg_color=LIGHT_PURPLE,
                 hover_color="#DCD4FF",
@@ -489,7 +543,24 @@ def show_topic_details(topic, subject):
                 command=lambda b=bank: view_question_bank(
                     b, topic, subject
                 )
-            ).pack(side="right", padx=20)
+            ).pack(side="right", padx=5)
+
+
+def confirm_delete_bank(bank, topic, subject):
+
+    confirm = messagebox.askyesno(
+        "Delete Question Bank",
+        f"Delete question bank '{bank['bank_name']}' and all its questions?"
+    )
+    if not confirm:
+        return
+
+    result = delete_question_bank(bank["bank_id"])
+    if "error" in result:
+        messagebox.showerror("Delete Failed", str(result["error"]))
+        return
+
+    show_topic_details(topic, subject)
 
 def view_question_bank(bank, topic, subject):
 
@@ -548,15 +619,34 @@ def view_question_bank(bank, topic, subject):
         )
 
         card.pack(fill="x", padx=10, pady=8)
+
+        btn_row = ctk.CTkFrame(card, fg_color="transparent")
+        btn_row.pack(anchor="e", padx=15, pady=(8, 0))
+
         ctk.CTkButton(
-        card,
-        text="Edit Question",
-        width=120,
-        height=30,
-        fg_color=PURPLE,
-        hover_color="#5745C5",
-        command=lambda q=question: edit_question(
-            q, topic, subject, saved=True, bank=bank)).pack(anchor="e", padx=15, pady=5)
+            btn_row,
+            text="Edit Question",
+            width=110,
+            height=30,
+            fg_color=PURPLE,
+            hover_color="#5745C5",
+            command=lambda q=question: edit_question(
+                q, topic, subject, saved=True, bank=bank
+            )
+        ).pack(side="left", padx=(0, 6))
+
+        ctk.CTkButton(
+            btn_row,
+            text="Delete",
+            width=75,
+            height=30,
+            fg_color="#FDECEC",
+            hover_color="#FAD2D2",
+            text_color="#E74C3C",
+            command=lambda q=question: confirm_delete_saved_question(
+                q, bank, topic, subject
+            )
+        ).pack(side="left")
 
         ctk.CTkLabel(
             card,
@@ -594,6 +684,23 @@ def view_question_bank(bank, topic, subject):
         ).pack(anchor="w", padx=15, pady=(0, 12))
 
 #preview questions
+def confirm_delete_saved_question(question, bank, topic, subject):
+
+    confirm = messagebox.askyesno(
+        "Delete Question",
+        "Remove this question from the question bank?"
+    )
+    if not confirm:
+        return
+
+    result = delete_question(question["question_id"])
+    if "error" in result:
+        messagebox.showerror("Delete Failed", str(result["error"]))
+        return
+
+    view_question_bank(bank, topic, subject)
+
+
 def preview_questions(topic, subject):
 
     clear_main()
@@ -611,39 +718,70 @@ def preview_questions(topic, subject):
     # Heading
     ctk.CTkLabel(
         main,
-        text="Question Preview",
+        text="Question Preview & Review",
         font=("Arial", 28, "bold"),
         text_color=TEXT
-    ).pack(anchor="w", pady=10)
+    ).pack(anchor="w", pady=(5, 5))
 
     questions = topic.get("questions", [])
 
     if not questions:
         ctk.CTkLabel(
             main,
-            text="No questions available. Please upload a PDF.",
+            text="No questions available. Please upload a PDF or add a question manually.",
             font=("Arial", 15),
             text_color=MUTED
         ).pack(pady=30)
 
+        ctk.CTkButton(
+            main,
+            text="+ Add Question Manually",
+            height=40,
+            fg_color=PURPLE,
+            hover_color="#5745C5",
+            command=lambda: add_manual_preview_question(topic, subject)
+        ).pack()
         return
 
+    missing_answer_count = sum(
+        1 for q in questions
+        if not (q.get("correct_answer") or "").strip()
+        or (q.get("correct_answer") or "").strip().upper()[0] not in (q.get("options") or {})
+    )
+
+    toolbar = ctk.CTkFrame(main, fg_color="transparent")
+    toolbar.pack(fill="x", pady=8)
+
+    summary_text = f"Total Extracted: {len(questions)}"
+    if missing_answer_count > 0:
+        summary_text += f"  •  {missing_answer_count} need answer review"
+
     ctk.CTkLabel(
-        main,
-        text=f"Total Questions: {len(questions)}",
+        toolbar,
+        text=summary_text,
         font=("Arial", 15, "bold"),
-        text_color=PURPLE
-    ).pack(anchor="w", pady=10)
-    # Confirm & Save Button
+        text_color="#E67E22" if missing_answer_count > 0 else PURPLE
+    ).pack(side="left")
+
     ctk.CTkButton(
-        main,
+        toolbar,
         text="Confirm & Save",
         height=40,
         fg_color=PURPLE,
         hover_color="#5745C5",
         text_color=WHITE,
-        command=lambda: confirm_and_save_questions(topic)
-    ).pack(anchor="e", pady=10)
+        command=lambda: confirm_and_save_questions(topic, subject)
+    ).pack(side="right")
+
+    ctk.CTkButton(
+        toolbar,
+        text="+ Add Question",
+        height=40,
+        fg_color=LIGHT_PURPLE,
+        hover_color="#DCD4FF",
+        text_color=PURPLE,
+        command=lambda: add_manual_preview_question(topic, subject)
+    ).pack(side="right", padx=(0, 10))
 
     # Scrollable Question Area
     question_frame = ctk.CTkScrollableFrame(
@@ -667,17 +805,43 @@ def preview_questions(topic, subject):
 
         card.pack(fill="x", padx=10, pady=8)
 
-        # Edit Question Button
+        top_bar = ctk.CTkFrame(card, fg_color="transparent")
+        top_bar.pack(fill="x", padx=15, pady=(10, 0))
+
+        ans = (question.get("correct_answer") or "").strip().upper()
+        ans_letter = ans[0] if ans else ""
+        needs_review = ans_letter not in (question.get("options") or {})
+
+        if needs_review:
+            ctk.CTkLabel(
+                top_bar,
+                text="MISSING / INVALID ANSWER — EDIT REQUIRED",
+                font=("Arial", 11, "bold"),
+                text_color=WHITE,
+                fg_color="#E74C3C",
+                corner_radius=6
+            ).pack(side="left", ipadx=8, ipady=3)
 
         ctk.CTkButton(
-            card,
+            top_bar,
+            text="Remove",
+            width=80,
+            height=30,
+            fg_color="#FDECEC",
+            hover_color="#FAD2D2",
+            text_color="#E74C3C",
+            command=lambda idx=index - 1: remove_preview_question(idx, topic, subject)
+        ).pack(side="right", padx=(6, 0))
+
+        ctk.CTkButton(
+            top_bar,
             text="Edit Question",
             width=110,
             height=30,
             fg_color=PURPLE,
             hover_color="#5745C5",
             command=lambda q=question: edit_question(q, topic, subject)
-        ).pack(anchor="e", padx=15, pady=5)
+        ).pack(side="right")
 
         ctk.CTkLabel(
             card,
@@ -686,7 +850,7 @@ def preview_questions(topic, subject):
             text_color=TEXT,
             wraplength=800,
             justify="left"
-        ).pack(anchor="w", padx=15, pady=(15, 8))
+        ).pack(anchor="w", padx=15, pady=(10, 8))
 
         for option, value in question["options"].items():
 
@@ -701,23 +865,44 @@ def preview_questions(topic, subject):
 
         ctk.CTkLabel(
             card,
-            text=f"Answer: {question['correct_answer']}",
+            text=f"Answer: {question['correct_answer'] or 'Not detected'}",
             font=("Arial", 13, "bold"),
-            text_color=PURPLE
+            text_color="#E74C3C" if needs_review else PURPLE
         ).pack(anchor="w", padx=15, pady=(8, 5))
 
         ctk.CTkLabel(
             card,
-            text=f"Explanation: {question['explanation']}",
+            text=f"Explanation: {question.get('explanation') or 'Not available'}",
             font=("Arial", 12),
             text_color=MUTED,
             wraplength=800,
             justify="left"
         ).pack(anchor="w", padx=15, pady=(0, 15))
 
+
+def remove_preview_question(idx, topic, subject):
+
+    questions = topic.get("questions", [])
+    if 0 <= idx < len(questions):
+        questions.pop(idx)
+    preview_questions(topic, subject)
+
+
+def add_manual_preview_question(topic, subject):
+
+    new_q = {
+        "question_number": len(topic.get("questions", [])) + 1,
+        "question_text": "",
+        "options": {"A": "", "B": "", "C": "", "D": ""},
+        "correct_answer": "A",
+        "explanation": ""
+    }
+    topic.setdefault("questions", []).append(new_q)
+    edit_question(new_q, topic, subject)
+
 #confirm and save questions
 
-def confirm_and_save_questions(topic):
+def confirm_and_save_questions(topic, subject=None):
 
     if not topic.get("id"):
         messagebox.showerror(
@@ -828,6 +1013,12 @@ def confirm_and_save_questions(topic):
         f"Questions Saved: {result['total_questions']}"
     )
 
+    topic["questions"] = []
+    topic["pdf"] = None
+
+    if subject is not None:
+        show_topic_details(topic, subject)
+
 #edit question
 
 def edit_question(question, topic, subject, saved=False, bank=None):
@@ -900,7 +1091,7 @@ def edit_question(question, topic, subject, saved=False, bank=None):
 
     answer_entry = ctk.CTkEntry(form)
     answer_entry.pack(fill="x", pady=5)
-    answer_entry.insert(0, question["correct_answer"])
+    answer_entry.insert(0, question.get("correct_answer") or "")
 
     # Explanation
     ctk.CTkLabel(
@@ -911,7 +1102,7 @@ def edit_question(question, topic, subject, saved=False, bank=None):
 
     explanation_entry = ctk.CTkTextbox(form, height=80)
     explanation_entry.pack(fill="x", pady=5)
-    explanation_entry.insert("1.0", question["explanation"])
+    explanation_entry.insert("1.0", question.get("explanation") or "")
 
     # Save Function
     def save_changes():
@@ -1112,10 +1303,13 @@ def show_subjects_for_practice(parent, callback):
         ).pack(pady=50)
         return
 
+    list_frame = ctk.CTkScrollableFrame(main, fg_color="transparent")
+    list_frame.pack(fill="both", expand=True)
+
     for subject in subjects:
 
         ctk.CTkButton(
-            main,
+            list_frame,
             text=subject["name"],
             height=50,
             fg_color=LIGHT_PURPLE,
@@ -1158,10 +1352,13 @@ def show_topics_for_practice(subject, callback):
         ).pack(pady=50)
         return
 
+    list_frame = ctk.CTkScrollableFrame(main, fg_color="transparent")
+    list_frame.pack(fill="both", expand=True)
+
     for topic in subject["topics"]:
 
         ctk.CTkButton(
-            main,
+            list_frame,
             text=topic["name"],
             height=50,
             fg_color=LIGHT_PURPLE,
@@ -1169,6 +1366,256 @@ def show_topics_for_practice(subject, callback):
             text_color=PURPLE,
             command=lambda t=topic: callback(t["id"])
         ).pack(fill="x", pady=8)
+
+
+def show_subjects_for_mixed(parent, callback):
+
+    global main, subjects
+    main = parent
+
+    user_id = 1
+
+    subjects_result = get_revision_subjects(user_id)
+
+    if "error" in subjects_result:
+        messagebox.showerror(
+            "Loading Error",
+            str(subjects_result["error"])
+        )
+        return
+
+    subjects = []
+
+    for subject_name in subjects_result["subjects"]:
+
+        topics_result = get_revision_topics(
+            user_id,
+            subject_name
+        )
+
+        if "error" in topics_result:
+            messagebox.showerror(
+                "Loading Error",
+                str(topics_result["error"])
+            )
+            return
+
+        subject_topics = []
+
+        for topic in topics_result["topics"]:
+
+            subject_topics.append({
+                "id": topic["revision_topic_id"],
+                "name": topic["topic_name"],
+                "pdf": None,
+                "questions": []
+            })
+
+        subjects.append({
+            "name": subject_name,
+            "topics": subject_topics
+        })
+
+    clear_main()
+
+    ctk.CTkLabel(
+        main,
+        text="Mixed Revision — Choose a Subject",
+        font=("Arial", 28, "bold"),
+        text_color=TEXT
+    ).pack(anchor="w", pady=(15, 4))
+
+    ctk.CTkLabel(
+        main,
+        text="Pick one subject, then select multiple topics inside it to mix together.",
+        font=("Arial", 14),
+        text_color=MUTED
+    ).pack(anchor="w", pady=(0, 18))
+
+    if not subjects:
+        ctk.CTkLabel(
+            main,
+            text="No subjects available. Please add a subject first.",
+            font=("Arial", 16),
+            text_color=MUTED
+        ).pack(pady=50)
+        return
+
+    list_frame = ctk.CTkScrollableFrame(main, fg_color="transparent")
+    list_frame.pack(fill="both", expand=True)
+
+    for subject in subjects:
+
+        topic_count = len(subject["topics"])
+        card = ctk.CTkFrame(
+            list_frame,
+            fg_color=WHITE,
+            corner_radius=14,
+            height=85
+        )
+        card.pack(fill="x", pady=7)
+        card.pack_propagate(False)
+
+        info = ctk.CTkFrame(card, fg_color="transparent")
+        info.pack(side="left", padx=20)
+        ctk.CTkLabel(
+            info,
+            text=subject["name"],
+            font=("Arial", 18, "bold"),
+            text_color=TEXT
+        ).pack(anchor="w")
+        ctk.CTkLabel(
+            info,
+            text=f"{topic_count} topic{'s' if topic_count != 1 else ''}",
+            font=("Arial", 12),
+            text_color=MUTED
+        ).pack(anchor="w")
+
+        ctk.CTkButton(
+            card,
+            text="Select Topics →",
+            width=150,
+            height=38,
+            fg_color=LIGHT_PURPLE,
+            hover_color="#DCD4FF",
+            text_color=PURPLE,
+            font=("Arial", 13, "bold"),
+            command=lambda s=subject: show_topics_for_mixed(s, callback)
+        ).pack(side="right", padx=20)
+
+
+def show_topics_for_mixed(subject, callback):
+
+    clear_main()
+
+    ctk.CTkButton(
+        main,
+        text="← Back to Subjects",
+        fg_color="transparent",
+        text_color=PURPLE,
+        hover_color=LIGHT_PURPLE,
+        command=lambda: show_subjects_for_mixed(main, callback)
+    ).pack(anchor="w", pady=(10, 8))
+
+    ctk.CTkLabel(
+        main,
+        text=f"{subject['name']} — Select Topics to Mix",
+        font=("Arial", 26, "bold"),
+        text_color=TEXT
+    ).pack(anchor="w", pady=(4, 4))
+
+    ctk.CTkLabel(
+        main,
+        text="Choose 2 or more topics from this subject to mix questions into one revision session.",
+        font=("Arial", 14),
+        text_color=MUTED
+    ).pack(anchor="w", pady=(0, 14))
+
+    if not subject["topics"]:
+        ctk.CTkLabel(
+            main,
+            text="No topics available in this subject.",
+            font=("Arial", 16),
+            text_color=MUTED
+        ).pack(pady=50)
+        return
+
+    topic_vars = {}
+
+    toolbar = ctk.CTkFrame(main, fg_color="transparent")
+    toolbar.pack(fill="x", pady=(0, 10))
+
+    selection_label = ctk.CTkLabel(
+        toolbar,
+        text="Selected: 0 topic(s)",
+        font=("Arial", 14, "bold"),
+        text_color=PURPLE
+    )
+    selection_label.pack(side="left")
+
+    def update_count():
+        count = sum(1 for var in topic_vars.values() if var.get())
+        selection_label.configure(text=f"Selected: {count} topic(s)")
+
+    def select_all(state):
+        for var in topic_vars.values():
+            var.set(state)
+        update_count()
+
+    ctk.CTkButton(
+        toolbar,
+        text="Clear",
+        width=85,
+        height=32,
+        fg_color="#E5E5E5",
+        hover_color="#D5D5D5",
+        text_color=TEXT,
+        command=lambda: select_all(False)
+    ).pack(side="right", padx=(8, 0))
+
+    ctk.CTkButton(
+        toolbar,
+        text="Select All",
+        width=95,
+        height=32,
+        fg_color=LIGHT_PURPLE,
+        hover_color="#DCD4FF",
+        text_color=PURPLE,
+        command=lambda: select_all(True)
+    ).pack(side="right")
+
+    list_frame = ctk.CTkScrollableFrame(main, fg_color="transparent")
+    list_frame.pack(fill="both", expand=True, pady=(0, 12))
+
+    for topic in subject["topics"]:
+        var = ctk.BooleanVar(value=len(subject["topics"]) >= 2)
+        topic_vars[topic["id"]] = var
+
+        card = ctk.CTkFrame(list_frame, fg_color=WHITE, corner_radius=12, height=62)
+        card.pack(fill="x", pady=5)
+        card.pack_propagate(False)
+
+        chk = ctk.CTkCheckBox(
+            card,
+            text=topic["name"],
+            variable=var,
+            font=("Arial", 15, "bold"),
+            text_color=TEXT,
+            fg_color=PURPLE,
+            hover_color="#5544B8",
+            command=update_count
+        )
+        chk.pack(side="left", padx=20, pady=15)
+
+    update_count()
+
+    def launch_mixed():
+        selected_ids = [tid for tid, var in topic_vars.items() if var.get()]
+        if len(selected_ids) < 2:
+            if len(subject["topics"]) < 2:
+                messagebox.showwarning(
+                    "Need More Topics",
+                    f"'{subject['name']}' currently has only {len(subject['topics'])} topic. "
+                    "Add at least 2 topics under this subject for Mixed Revision, or use Topic Practice."
+                )
+            else:
+                messagebox.showwarning(
+                    "Select Topics",
+                    "Please select at least 2 topics to mix."
+                )
+            return
+        callback(subject["name"], selected_ids)
+
+    ctk.CTkButton(
+        main,
+        text="▶ Start Mixed Revision",
+        height=44,
+        width=220,
+        fg_color=PURPLE,
+        hover_color="#5544B8",
+        font=("Arial", 14, "bold"),
+        command=launch_mixed
+    ).pack(anchor="e", pady=(4, 5))
 
 
 def check_topic_ids():

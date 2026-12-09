@@ -3,7 +3,7 @@ import requests
 BASE_URL = "http://127.0.0.1:8000/api/revision/"
 
 
-def start_revision_session(user_id, topic_id, session_mode):
+def start_revision_session(user_id, topic_id, session_mode, topic_ids=None, subject_name=None):
 
     url = BASE_URL + "start-session/"
 
@@ -13,6 +13,10 @@ def start_revision_session(user_id, topic_id, session_mode):
         "status": "IN_PROGRESS",
         "session_mode": session_mode
     }
+    if topic_ids is not None:
+        data["topic_ids"] = topic_ids
+    if subject_name is not None:
+        data["subject_name"] = subject_name
 
     try:
         response = requests.post(url, json=data, timeout=10)
@@ -111,14 +115,17 @@ def get_question_banks(topic_id):
         return {"error": str(error)}
 
     
-def get_questions(topic_id, user_id):
+def get_questions(topic_id=None, user_id=None, topic_ids=None):
 
     url = BASE_URL + "get-questions/"
 
-    params = {
-        "topic_id": topic_id,
-        "user_id": user_id
-    }
+    params = {}
+    if topic_ids:
+        params["topic_ids"] = ",".join(str(tid) for tid in topic_ids)
+    elif topic_id is not None:
+        params["topic_id"] = topic_id
+    if user_id is not None:
+        params["user_id"] = user_id
 
     try:
         response = requests.get(
@@ -469,6 +476,92 @@ def get_revision_schedule(user_id):
             params=params,
             timeout=10
         )
+
+        if response.status_code == 200:
+            return response.json()
+
+        try:
+            return {"error": response.json()}
+        except ValueError:
+            return {"error": response.text}
+
+    except requests.RequestException as error:
+        return {"error": str(error)}
+
+
+# ---------------- ANALYTICS & NOTIFICATIONS API ----------------
+
+def get_analytics_dashboard(user_id):
+
+    url = BASE_URL + "analytics/"
+
+    try:
+        response = requests.get(
+            url,
+            params={"user_id": user_id},
+            timeout=10
+        )
+
+        if response.status_code == 200:
+            return response.json()
+
+        try:
+            return {"error": response.json()}
+        except ValueError:
+            return {"error": response.text}
+
+    except requests.RequestException as error:
+        return {"error": str(error)}
+
+
+def get_revision_notifications(user_id):
+
+    url = BASE_URL + "notifications/"
+
+    try:
+        response = requests.get(
+            url,
+            params={"user_id": user_id},
+            timeout=10
+        )
+
+        if response.status_code == 200:
+            return response.json()
+
+        try:
+            return {"error": response.json()}
+        except ValueError:
+            return {"error": response.text}
+
+    except requests.RequestException as error:
+        return {"error": str(error)}
+
+
+def delete_question_bank(bank_id):
+
+    url = BASE_URL + f"delete-bank/{bank_id}/"
+
+    try:
+        response = requests.delete(url, timeout=10)
+
+        if response.status_code == 200:
+            return response.json()
+
+        try:
+            return {"error": response.json()}
+        except ValueError:
+            return {"error": response.text}
+
+    except requests.RequestException as error:
+        return {"error": str(error)}
+
+
+def delete_question(question_id):
+
+    url = BASE_URL + f"delete-question/{question_id}/"
+
+    try:
+        response = requests.delete(url, timeout=10)
 
         if response.status_code == 200:
             return response.json()

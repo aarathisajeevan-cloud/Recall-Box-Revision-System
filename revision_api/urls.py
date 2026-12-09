@@ -9,6 +9,8 @@ urlpatterns = [
     path('session-details/',views.revision_session_details,name='revision_session_details'),
     path('smart-revision-topics/',views.smart_revision_topics,name='smart_revision_topics'),
     path('revision-schedule/',views.get_revision_schedule,name='get_revision_schedule'),
+    path('analytics/', views.analytics_dashboard, name='analytics_dashboard'),
+    path('notifications/', views.revision_notifications, name='revision_notifications'),
     
 
     # Question Management
@@ -29,6 +31,8 @@ urlpatterns = [
     path('delete-topic/<int:topic_id>/', views.delete_revision_topic, name='delete_revision_topic'),
     path('create-bank/',views.create_question_bank,name='create_question_bank'),
     path('get-banks/',views.get_question_banks,name='get_question_banks'),
+    path('delete-bank/<int:bank_id>/', views.delete_question_bank, name='delete_question_bank'),
     path('get-bank-questions/',views.get_bank_questions,name='get_bank_questions'),
     path('update-question/<int:question_id>/',views.update_question,name='update_question'),
+    path('delete-question/<int:question_id>/', views.delete_question, name='delete_question'),
 ]

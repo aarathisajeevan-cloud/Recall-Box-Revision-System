@@ -1,23 +1,35 @@
 
+import os
+import tempfile
+os.environ.setdefault("MPLCONFIGDIR", os.path.join(tempfile.gettempdir(), "recallbox_mpl"))
+
 import customtkinter as ctk
 from tkinter import messagebox
-from api_client import (start_revision_session, get_questions, save_answer_attempt, 
-complete_revision_session,get_topic_details,get_revision_history, get_revision_session_details,get_revision_subjects,
-get_revision_topics,get_topic_performance,get_smart_revision_topics,get_revision_schedule)
+import matplotlib
+matplotlib.use("TkAgg")
+from matplotlib.figure import Figure
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+from api_client import (
+    start_revision_session, get_questions, save_answer_attempt,
+    complete_revision_session, get_topic_details, get_revision_history,
+    get_revision_session_details, get_revision_subjects,
+    get_revision_topics, get_topic_performance, get_smart_revision_topics,
+    get_revision_schedule, get_analytics_dashboard, get_revision_notifications
+)
 from my_subjects_ui import show_my_subjects
 import time
 
+CURRENT_USER_ID = 1
 
 
 # ---------------- REVISION FUNCTIONS ----------------
 
 def handle_start_revision():
 
-    # Temporary test IDs
-    user_id = 1
+    user_id = CURRENT_USER_ID
     topic_id = 1
 
-    result = start_revision_session(user_id, topic_id)
+    result = start_revision_session(user_id, topic_id, "TOPIC_PRACTICE")
 
     if "error" in result:
         messagebox.showerror(
@@ -103,13 +115,11 @@ def select_revision_mode(mode, popup):
 
     elif mode == "MIXED":
 
-        from my_subjects_ui import show_subjects_for_practice
+        from my_subjects_ui import show_subjects_for_mixed
 
-        show_subjects_for_practice(
+        show_subjects_for_mixed(
             main,
-            lambda topic_id: start_selected_revision(
-                topic_id, mode
-            )
+            start_mixed_revision
         )
 
 def show_smart_revision_preview(selected_topic, questions):
@@ -699,7 +709,52 @@ def start_smart_revision():
 
 
     
-# Start Smart Revision and Mixed Revision
+# Start Mixed Revision (Multiple topics in one subject)
+def start_mixed_revision(subject_name, topic_ids):
+
+    user_id = CURRENT_USER_ID
+    mode = "MIXED"
+
+    question_result = get_questions(user_id=user_id, topic_ids=topic_ids)
+
+    if "error" in question_result:
+        messagebox.showerror("Error", str(question_result["error"]))
+        return
+
+    questions = question_result.get("questions", [])
+
+    if not questions:
+        messagebox.showinfo(
+            "No Questions",
+            "No questions are available across the selected topics. Upload a question bank first."
+        )
+        return
+
+    result = start_revision_session(
+        user_id,
+        None,
+        mode,
+        topic_ids=topic_ids,
+        subject_name=subject_name
+    )
+
+    if "error" in result:
+        messagebox.showerror("Error", str(result["error"]))
+        return
+
+    session_id = result["session"]["session_id"]
+
+    show_question_screen(
+        questions,
+        session_id,
+        mode,
+        None,
+        subject_name=subject_name,
+        topic_ids=topic_ids
+    )
+
+
+# Start Smart Revision and Topic Revision
 def start_selected_revision(topic_id, mode):
 
     user_id = 1
@@ -784,7 +839,7 @@ def start_topic_practice(topic_id):
 )
 
 # Fetch questions and show question screen
-def show_question_screen(questions, session_id, mode, topic_id):
+def show_question_screen(questions, session_id, mode, topic_id, subject_name=None, topic_ids=None):
 
     if not questions:
         messagebox.showinfo(
@@ -845,73 +900,96 @@ def show_question_screen(questions, session_id, mode, topic_id):
         selected_answer.set("")
         question_start_time = time.time()
 
-        ctk.CTkLabel(
-            main,
-            text=mode.replace('_', ' ').title(),
-            font=("Arial", 16, "bold"),
-            text_color=PURPLE
-        ).pack(pady=(20, 5))
+        scroll_area = ctk.CTkScrollableFrame(main, fg_color="transparent")
+        scroll_area.pack(fill="both", expand=True)
+
+        mode_title = mode.replace('_', ' ').title()
+        if mode == "MIXED" and subject_name:
+            mode_title = f"Mixed Revision • {subject_name}"
 
         ctk.CTkLabel(
-            main,
+            scroll_area,
+            text=mode_title,
+            font=("Arial", 16, "bold"),
+            text_color=PURPLE
+        ).pack(pady=(12, 4))
+
+        ctk.CTkLabel(
+            scroll_area,
             text=f"Question {current_index + 1} of {total_questions}",
             font=("Arial", 20, "bold"),
             text_color=TEXT
-        ).pack(pady=15)
+        ).pack(pady=(4, 6))
+
+        if mode == "MIXED" and question.get("topic_name"):
+            ctk.CTkLabel(
+                scroll_area,
+                text=f"Topic: {question['topic_name']}",
+                font=("Arial", 12, "bold"),
+                text_color=PURPLE,
+                fg_color=LIGHT_PURPLE,
+                corner_radius=8
+            ).pack(pady=(0, 6), ipadx=10, ipady=4)
 
         # ---------------- PRIORITY BADGE ----------------
 
         ctk.CTkLabel(
-            main,
+            scroll_area,
             text=priority_label,
             text_color=priority_color,
             font=("Arial", 14, "bold")
-        ).pack(pady=(10, 5))
+        ).pack(pady=(6, 4))
 
         ctk.CTkLabel(
-        main,
-        text=priority_reason,
-        text_color="#85849A",
-        font=("Arial", 12),
-        wraplength=700
-        ).pack(pady=(0, 15))
+            scroll_area,
+            text=priority_reason,
+            text_color="#85849A",
+            font=("Arial", 12),
+            wraplength=700
+        ).pack(pady=(0, 8))
 
         ctk.CTkLabel(
-        main,
-        text=f"Priority Score: {priority_score}/100",
-        text_color=priority_color,
-        font=("Arial", 11, "bold")
-        ).pack(pady=(0, 10))
+            scroll_area,
+            text=f"Priority Score: {priority_score}/100",
+            text_color=priority_color,
+            font=("Arial", 11, "bold")
+        ).pack(pady=(0, 12))
+
+        q_card = ctk.CTkFrame(scroll_area, fg_color=WHITE, corner_radius=15)
+        q_card.pack(fill="x", padx=40, pady=8)
 
         ctk.CTkLabel(
-            main,
+            q_card,
             text=question["question_text"],
-            font=("Arial", 18),
+            font=("Arial", 18, "bold"),
             text_color=TEXT,
-            wraplength=750
-        ).pack(pady=20)
+            wraplength=750,
+            justify="left"
+        ).pack(anchor="w", padx=25, pady=(20, 15))
 
         options = question.get("options_json") or {}
 
         for letter, option_text in options.items():
 
             ctk.CTkRadioButton(
-                main,
+                q_card,
                 text=f"{letter}. {option_text}",
                 variable=selected_answer,
                 value=letter,
                 font=("Arial", 15),
                 text_color=TEXT
-            ).pack(anchor="w", padx=100, pady=10)
+            ).pack(anchor="w", padx=35, pady=8)
 
         ctk.CTkButton(
-            main,
+            scroll_area,
             text="Submit Answer",
             fg_color=PURPLE,
             hover_color="#5745C5",
-            height=40,
+            height=42,
+            width=180,
+            font=("Arial", 14, "bold"),
             command=submit_answer
-        ).pack(pady=25)
+        ).pack(pady=20)
 
     # SUBMIT ANSWER
     def submit_answer():
@@ -1012,7 +1090,7 @@ def show_question_screen(questions, session_id, mode, topic_id):
         if current_index < total_questions:
 
             # Refresh question priorities from Django
-            updated_data = get_questions(topic_id, user_id)
+            updated_data = get_questions(topic_id, user_id, topic_ids=topic_ids)
 
             if "error" not in updated_data:
 
@@ -1038,16 +1116,6 @@ def show_question_screen(questions, session_id, mode, topic_id):
     # FINAL RESULT
     def show_revision_result():
         completion_result = complete_revision_session(session_id)
-        total_duration = completion_result.get("duration","Not available")
-        total_seconds = completion_result.get("total_seconds", 0)
-
-        average_time = total_seconds / total_questions
-        topic_details = get_topic_details(topic_id)
-
-        topic_name = (
-            topic_details["topic_name"]
-            if topic_details else "Unknown Topic"
-        )
 
         if "error" in completion_result:
             messagebox.showerror(
@@ -1056,87 +1124,141 @@ def show_question_screen(questions, session_id, mode, topic_id):
             )
             return
 
+        total_duration = completion_result.get("duration", "Not available")
+        total_seconds = completion_result.get("total_seconds", 0)
+
+        average_time = (total_seconds / total_questions) if total_questions > 0 else 0
+        if mode == "MIXED":
+            topic_names = sorted({
+                q.get("topic_name") for q in questions if q.get("topic_name")
+            })
+            topic_label_value = (
+                f"{subject_name} ({', '.join(topic_names)})"
+                if subject_name and topic_names
+                else (subject_name or f"{len(topic_ids or [])} topics")
+            )
+        else:
+            topic_details = get_topic_details(topic_id)
+            topic_label_value = (
+                topic_details["topic_name"]
+                if topic_details else "Unknown Topic"
+            )
+
+        refresh_notification_badge()
+
         clear_main()
 
-        accuracy = (score / total_questions) * 100
+        accuracy = (score / total_questions) * 100 if total_questions > 0 else 0
+
+        result_scroll = ctk.CTkScrollableFrame(main, fg_color="transparent")
+        result_scroll.pack(fill="both", expand=True)
 
         ctk.CTkLabel(
-            main,
+            result_scroll,
             text="Revision Completed!",
             font=("Arial", 28, "bold"),
             text_color=PURPLE
-        ).pack(pady=30)
+        ).pack(pady=(20, 10))
 
         ctk.CTkLabel(
-            main,
+            result_scroll,
             text=f"Session ID: {session_id}",
             font=("Arial", 15),
             text_color=MUTED
-        ).pack(pady=10)
+        ).pack(pady=4)
         ctk.CTkLabel(
-        main,
-        text=f"Revision Mode: {mode.replace('_', ' ').title()}",
-        font=("Arial", 16),
-        text_color=TEXT
-        ).pack(pady=10)
-        ctk.CTkLabel(
-        main,
-        text=f"Topic: {topic_name}",
-        font=("Arial", 16),
-        text_color=TEXT
-        ).pack(pady=10)
-
-        ctk.CTkLabel(
-            main,
-            text=f"Total Questions: {total_questions}",
-            font=("Arial", 18),
+            result_scroll,
+            text=f"Revision Mode: {mode.replace('_', ' ').title()}",
+            font=("Arial", 16),
             text_color=TEXT
-        ).pack(pady=10)
+        ).pack(pady=4)
+        ctk.CTkLabel(
+            result_scroll,
+            text=f"{'Subject & Topics' if mode == 'MIXED' else 'Topic'}: {topic_label_value}",
+            font=("Arial", 16, "bold"),
+            text_color=TEXT,
+            wraplength=750
+        ).pack(pady=4)
 
         ctk.CTkLabel(
-            main,
+            result_scroll,
+            text=f"Total Questions: {total_questions}",
+            font=("Arial", 17),
+            text_color=TEXT
+        ).pack(pady=6)
+
+        ctk.CTkLabel(
+            result_scroll,
             text=f"Correct Answers: {score}",
-            font=("Arial", 18, "bold"),
+            font=("Arial", 17, "bold"),
             text_color="#2EAD63"
-        ).pack(pady=10)
+        ).pack(pady=4)
 
         ctk.CTkLabel(
-            main,
+            result_scroll,
             text=f"Incorrect Answers: {total_questions - score}",
-            font=("Arial", 18, "bold"),
+            font=("Arial", 17, "bold"),
             text_color="#E5484D"
-        ).pack(pady=10)
+        ).pack(pady=4)
 
         ctk.CTkLabel(
-            main,
+            result_scroll,
             text=f"Accuracy: {accuracy:.1f}%",
             font=("Arial", 22, "bold"),
             text_color=PURPLE
-        ).pack(pady=20)
+        ).pack(pady=14)
         # Total Time Taken
         ctk.CTkLabel(
-            main,
+            result_scroll,
             text=f"Total Time Taken: {total_duration}",
-            font=("Arial", 18, "bold"),
+            font=("Arial", 17, "bold"),
             text_color=TEXT
-        ).pack(pady=10)
+        ).pack(pady=4)
         ctk.CTkLabel(
-        main,
-        text=f"Average Time per Question: {average_time:.1f} sec",
-        font=("Arial", 18),
-        text_color=TEXT
-        ).pack(pady=10)
+            result_scroll,
+            text=f"Average Time per Question: {average_time:.1f} sec",
+            font=("Arial", 16),
+            text_color=TEXT
+        ).pack(pady=4)
 
-        # Back to Home
+        scheduling = completion_result.get("scheduling")
+        if scheduling:
+            sched_card = ctk.CTkFrame(result_scroll, fg_color=LIGHT_PURPLE, corner_radius=12)
+            sched_card.pack(pady=12, padx=60, fill="x")
+            if scheduling.get("topics_updated"):
+                lines = ["Schedules updated for mixed topics:"]
+                for item in scheduling["topics_updated"]:
+                    lines.append(
+                        f"• {item['topic_name']}: {item['accuracy']}% accuracy → "
+                        f"Next in {item['revision_interval_days']} day{'s' if item['revision_interval_days'] != 1 else ''}"
+                    )
+                sched_text = "\n".join(lines)
+            else:
+                next_date_str = str(scheduling.get("next_revision_at", ""))[:10]
+                interval_days = scheduling.get("revision_interval_days", 0)
+                sched_text = (
+                    f"Next Revision Scheduled: {next_date_str} "
+                    f"(Interval: {interval_days} day{'s' if interval_days != 1 else ''})"
+                )
+            ctk.CTkLabel(
+                sched_card,
+                text=sched_text,
+                font=("Arial", 14, "bold"),
+                text_color=PURPLE,
+                justify="left"
+            ).pack(pady=12, padx=16)
+
+        # Back to Dashboard
         ctk.CTkButton(
-            main,
-            text="Back to Home",
+            result_scroll,
+            text="Back to Dashboard",
             fg_color=PURPLE,
             hover_color="#5745C5",
             height=45,
-            width=180,
-            command=lambda: show_page("Start Revision")
-        ).pack(pady=25)
+            width=200,
+            font=("Arial", 14, "bold"),
+            command=lambda: show_page("Dashboard")
+        ).pack(pady=20)
 
     display_question()
 
@@ -1191,6 +1313,7 @@ menu_items = [
     "Start Revision",
     "My Subjects",
     "Revision Schedule",
+    "Notifications",
     "Revision History",
     "Analytics"
 ]
@@ -1202,7 +1325,7 @@ sidebar_buttons = {}
 
 for item in menu_items:
 
-    active = item == "Start Revision"
+    active = item == "Dashboard"
 
     button = ctk.CTkButton(
         sidebar,
@@ -1266,6 +1389,29 @@ def update_sidebar(selected_page):
                 text_color=MUTED,
                 font=("Arial", 14, "normal")
             )
+
+
+def refresh_notification_badge():
+
+    notif_btn = sidebar_buttons.get("Notifications")
+    if not notif_btn:
+        return
+
+    res = get_revision_notifications(CURRENT_USER_ID)
+    if "error" in res:
+        notif_btn.configure(text="   Notifications")
+        return
+
+    counts = res.get("counts", {})
+    urgent = counts.get("urgent_count", 0)
+    total = counts.get("total_alerts", 0)
+
+    if urgent > 0:
+        notif_btn.configure(text=f"   Notifications ({urgent}!)")
+    elif total > 0:
+        notif_btn.configure(text=f"   Notifications ({total})")
+    else:
+        notif_btn.configure(text="   Notifications")
 
 # ---------------- REVISION HISTORY ----------------
 # ---------------- REVISION SESSION DETAILS ----------------
@@ -1376,7 +1522,6 @@ def show_session_details(session_id):
             main,
             fg_color="transparent"
         )
-        question_frame.pack(fill="both", expand=True, pady=10)
         question_frame.pack(fill="both", expand=True, pady=10)
 
         for index, question in enumerate(questions, start=1):
@@ -1629,9 +1774,21 @@ def show_revision_history():
 
 # ---------------- REVISION SCHEDULE PAGE ----------------
 
+def quick_start_topic_revision(topic_id, available_questions=None):
+
+    if available_questions is not None and available_questions <= 0:
+        messagebox.showinfo(
+            "No Questions Available",
+            "This topic has no questions yet. Upload a PDF question bank in 'My Subjects' first."
+        )
+        return
+
+    start_selected_revision(topic_id, "SCHEDULED")
+
+
 def show_revision_schedule():
 
-    user_id = 1
+    user_id = CURRENT_USER_ID
 
     # Fetch schedule data
     result = get_revision_schedule(user_id)
@@ -1639,6 +1796,8 @@ def show_revision_schedule():
     if "error" in result:
         messagebox.showerror("Error", str(result["error"]))
         return
+
+    refresh_notification_badge()
 
     # ---------------- PAGE HEADER ----------------
 
@@ -1650,7 +1809,7 @@ def show_revision_schedule():
 
     subtitle = ctk.CTkLabel(
         header_frame,
-        text="Track your due and upcoming revision topics.",
+        text="Track your due, upcoming, and unscheduled revision topics.",
         font=("Arial", 14),
         text_color=MUTED
     )
@@ -1678,6 +1837,7 @@ def show_revision_schedule():
 
     due_count = result.get("due_count", 0)
     upcoming_count = result.get("upcoming_count", 0)
+    unscheduled_count = result.get("unscheduled_count", 0)
 
     # Due card
     due_card = ctk.CTkFrame(
@@ -1685,7 +1845,7 @@ def show_revision_schedule():
         fg_color=WHITE,
         corner_radius=15
     )
-    due_card.pack(side="left", fill="x", expand=True, padx=(0, 10))
+    due_card.pack(side="left", fill="x", expand=True, padx=(0, 8))
 
     ctk.CTkLabel(
         due_card,
@@ -1707,23 +1867,29 @@ def show_revision_schedule():
         fg_color=WHITE,
         corner_radius=15
     )
-    upcoming_card.pack(side="left", fill="x", expand=True, padx=(10, 0))
+    upcoming_card.pack(side="left", fill="x", expand=True, padx=8)
+
+    ctk.CTkLabel(
+        upcoming_card,
+        text=str(upcoming_count),
+        font=("Arial", 30, "bold"),
+        text_color="#27AE60"
+    ).pack(pady=(15, 0))
+
+    ctk.CTkLabel(
+        upcoming_card,
+        text="Upcoming Revisions",
+        font=("Arial", 14),
+        text_color=MUTED
+    ).pack(pady=(0, 15))
 
     # Not Scheduled Card
-    unscheduled_count = result.get("unscheduled_count", 0)
-
     unscheduled_card = ctk.CTkFrame(
         summary_frame,
         fg_color=WHITE,
         corner_radius=15
     )
-
-    unscheduled_card.pack(
-        side="left",
-        fill="x",
-        expand=True,
-        padx=(10, 0)
-    )
+    unscheduled_card.pack(side="left", fill="x", expand=True, padx=(8, 0))
 
     ctk.CTkLabel(
         unscheduled_card,
@@ -1739,37 +1905,24 @@ def show_revision_schedule():
         text_color=MUTED
     ).pack(pady=(0, 15))
 
-    ctk.CTkLabel(
-        upcoming_card,
-        text=str(upcoming_count),
-        font=("Arial", 30, "bold"),
-        text_color="#2E9D65"
-    ).pack(pady=(15, 0))
-
-    ctk.CTkLabel(
-        upcoming_card,
-        text="Upcoming Revisions",
-        font=("Arial", 14),
-        text_color=MUTED
-    ).pack(pady=(0, 15))
-
     # ---------------- TOPIC AREA ----------------
 
     topic_frame = ctk.CTkScrollableFrame(
         main,
         fg_color="transparent"
     )
-    topic_frame.pack(fill="both", expand=True, pady=15)
+    topic_frame.pack(fill="both", expand=True, pady=10)
 
     today = time.strftime("%Y-%m-%d")
+    total_topics = due_count + upcoming_count + unscheduled_count
 
     # ---------------- DISPLAY TOPICS ----------------
 
-    def display_topics(title, topics):
+    def display_topics(title, topics, empty_message):
 
         section_title = ctk.CTkLabel(
             topic_frame,
-            text=title,
+            text=f"{title} ({len(topics)})",
             font=("Arial", 20, "bold"),
             text_color=TEXT
         )
@@ -1787,39 +1940,52 @@ def show_revision_schedule():
 
             ctk.CTkLabel(
                 empty_card,
-                text="No topics available.",
+                text=empty_message,
                 font=("Arial", 14),
-                text_color=MUTED
-            ).pack(pady=20)
+                text_color=MUTED,
+                wraplength=750
+            ).pack(pady=20, padx=20)
 
             return
 
         for topic in topics:
 
-            next_date = topic.get("next_revision_at", "")
-            last_date = topic.get("last_revised_at", "")
+            raw_next = topic.get("next_revision_at")
+            raw_last = topic.get("last_revised_at")
 
-            next_date = next_date[:10] if next_date else "Not available"
-            last_date = last_date[:10] if last_date else "Not available"
+            next_date = str(raw_next)[:10] if raw_next else "Not scheduled"
+            last_date = str(raw_last)[:10] if raw_last else "Never revised"
 
             interval = topic.get("revision_interval_days", 0)
+            available_q = topic.get("available_questions", None)
 
-            # Determine status
-            if next_date == "Not available":
-                status = "UNKNOWN"
-                status_color = MUTED
-
+            # Prefer backend-computed status for timezone consistency
+            backend_status = topic.get("status")
+            if backend_status:
+                status = backend_status
+            elif not raw_next:
+                status = "NOT SCHEDULED"
             elif next_date < today:
                 status = "OVERDUE"
-                status_color = "#E74C3C"
-
             elif next_date == today:
                 status = "DUE TODAY"
-                status_color = "#E67E22"
-
             else:
                 status = "UPCOMING"
-                status_color = "#2E9D65"
+
+            if status == "OVERDUE":
+                days_over = topic.get("days_overdue", 0)
+                badge_text = f"OVERDUE ({days_over}d)" if days_over > 0 else "OVERDUE"
+                status_color = "#E74C3C"
+            elif status == "DUE TODAY":
+                badge_text = "DUE TODAY"
+                status_color = "#F39C12"
+            elif status == "UPCOMING":
+                days_until = topic.get("days_until_due", 0)
+                badge_text = f"UPCOMING (in {days_until}d)" if days_until > 0 else "UPCOMING"
+                status_color = "#27AE60"
+            else:
+                badge_text = "NOT SCHEDULED"
+                status_color = MUTED
 
             # Topic card
             card = ctk.CTkFrame(
@@ -1834,7 +2000,7 @@ def show_revision_schedule():
                 card,
                 fg_color="transparent"
             )
-            top_frame.pack(fill="x", padx=18, pady=(15, 8))
+            top_frame.pack(fill="x", padx=18, pady=(15, 6))
 
             ctk.CTkLabel(
                 top_frame,
@@ -1845,20 +2011,24 @@ def show_revision_schedule():
 
             ctk.CTkLabel(
                 top_frame,
-                text=status,
+                text=badge_text,
                 font=("Arial", 11, "bold"),
                 text_color=WHITE,
                 fg_color=status_color,
                 corner_radius=8
             ).pack(side="right", padx=5, ipadx=10, ipady=5)
 
-            # Subject
+            # Subject & question count
+            sub_info = f"Subject: {topic.get('subject_name', 'Unknown')}"
+            if available_q is not None:
+                sub_info += f"  •  {available_q} question{'s' if available_q != 1 else ''}"
+
             ctk.CTkLabel(
                 card,
-                text=f"Subject: {topic.get('subject_name', 'Unknown')}",
+                text=sub_info,
                 font=("Arial", 13),
                 text_color=MUTED
-            ).pack(anchor="w", padx=18, pady=3)
+            ).pack(anchor="w", padx=18, pady=2)
 
             # Revision details
             details = ctk.CTkFrame(
@@ -1866,45 +2036,797 @@ def show_revision_schedule():
                 fg_color=LIGHT_PURPLE,
                 corner_radius=10
             )
-            details.pack(fill="x", padx=18, pady=(10, 15))
+            details.pack(fill="x", padx=18, pady=(8, 12))
+
+            info_col = ctk.CTkFrame(details, fg_color="transparent")
+            info_col.pack(side="left", fill="x", expand=True, padx=12, pady=8)
 
             ctk.CTkLabel(
-                details,
+                info_col,
                 text=f"Last Revised: {last_date}",
                 font=("Arial", 13),
                 text_color=TEXT
-            ).pack(anchor="w", padx=12, pady=(8, 3))
+            ).pack(anchor="w", pady=2)
 
             ctk.CTkLabel(
-                details,
+                info_col,
                 text=f"Next Revision: {next_date}",
                 font=("Arial", 13, "bold"),
                 text_color=PURPLE
-            ).pack(anchor="w", padx=12, pady=3)
+            ).pack(anchor="w", pady=2)
 
             ctk.CTkLabel(
-                details,
-                text=f"Revision Interval: {interval} days",
+                info_col,
+                text=f"Revision Interval: {interval} day{'s' if interval != 1 else ''}",
                 font=("Arial", 13),
                 text_color=TEXT
-            ).pack(anchor="w", padx=12, pady=(3, 8))
+            ).pack(anchor="w", pady=2)
+
+            ctk.CTkButton(
+                details,
+                text="Revise Now →",
+                width=130,
+                height=36,
+                corner_radius=10,
+                fg_color=PURPLE,
+                hover_color="#5544B8",
+                font=("Arial", 13, "bold"),
+                command=lambda tid=topic["topic_id"], aq=available_q: quick_start_topic_revision(tid, aq)
+            ).pack(side="right", padx=15)
 
     # ---------------- DISPLAY SECTIONS ----------------
 
+    if total_topics == 0:
+        empty_all = ctk.CTkFrame(topic_frame, fg_color=WHITE, corner_radius=14)
+        empty_all.pack(fill="x", pady=25, padx=5)
+        ctk.CTkLabel(
+            empty_all,
+            text="No topics added yet. Visit 'My Subjects' to create subjects, add topics, and upload question banks.",
+            font=("Arial", 15),
+            text_color=MUTED,
+            wraplength=700
+        ).pack(pady=(25, 12), padx=20)
+        ctk.CTkButton(
+            empty_all,
+            text="Go to My Subjects →",
+            fg_color=PURPLE,
+            hover_color="#5544B8",
+            height=40,
+            command=lambda: show_page("My Subjects")
+        ).pack(pady=(0, 25))
+        return
+
     display_topics(
         "Due for Revision",
-        result.get("due_topics", [])
+        result.get("due_topics", []),
+        "All caught up! No topics are overdue or due for revision right now."
     )
 
     display_topics(
         "Upcoming Revisions",
-        result.get("upcoming_topics", [])
+        result.get("upcoming_topics", []),
+        "No upcoming revisions scheduled yet. Complete a revision session to schedule your next review."
     )
 
     display_topics(
-    "Not Scheduled Yet",
-    result.get("unscheduled_topics", [])
-)
+        "Not Scheduled Yet",
+        result.get("unscheduled_topics", []),
+        "Every topic already has an active revision schedule."
+    )
+
+
+# ---------------- NOTIFICATIONS & REMINDERS PAGE ----------------
+
+def show_notifications_page():
+
+    header_row = ctk.CTkFrame(main, fg_color="transparent")
+    header_row.pack(fill="x", pady=(15, 5))
+
+    ctk.CTkLabel(
+        header_row,
+        text="Notifications & Reminders",
+        font=("Arial", 30, "bold"),
+        text_color=TEXT
+    ).pack(side="left")
+
+    ctk.CTkButton(
+        header_row,
+        text="⟳ Refresh",
+        width=110,
+        height=35,
+        fg_color=PURPLE,
+        hover_color="#5544B8",
+        command=lambda: show_page("Notifications")
+    ).pack(side="right")
+
+    ctk.CTkLabel(
+        main,
+        text="Stay on top of overdue, due today, and upcoming scheduled revisions.",
+        font=("Arial", 14),
+        text_color=MUTED
+    ).pack(anchor="w", pady=(0, 18))
+
+    result = get_revision_notifications(CURRENT_USER_ID)
+    if "error" in result:
+        messagebox.showerror("Error", str(result["error"]))
+        return
+
+    refresh_notification_badge()
+
+    counts = result.get("counts", {})
+    overdue = result.get("overdue", [])
+    due_today = result.get("due_today", [])
+    upcoming = result.get("upcoming", [])
+
+    # Summary cards
+    summary_row = ctk.CTkFrame(main, fg_color="transparent")
+    summary_row.pack(fill="x", pady=(0, 15))
+
+    summary_cards = [
+        ("Overdue Topics", counts.get("overdue_count", 0), "#E74C3C", "Immediate attention"),
+        ("Due Today", counts.get("due_today_count", 0), "#F39C12", "Scheduled for today"),
+        ("Upcoming (7 Days)", counts.get("upcoming_count", 0), "#27AE60", "Coming up soon"),
+    ]
+
+    for idx, (label, val, color, hint) in enumerate(summary_cards):
+        card = ctk.CTkFrame(summary_row, fg_color=WHITE, corner_radius=14)
+        padx = (0, 8) if idx == 0 else ((8, 0) if idx == 2 else 8)
+        card.pack(side="left", fill="x", expand=True, padx=padx)
+
+        ctk.CTkLabel(card, text=str(val), font=("Arial", 28, "bold"), text_color=color).pack(pady=(14, 2))
+        ctk.CTkLabel(card, text=label, font=("Arial", 14, "bold"), text_color=TEXT).pack()
+        ctk.CTkLabel(card, text=hint, font=("Arial", 11), text_color=MUTED).pack(pady=(2, 14))
+
+    scroll = ctk.CTkScrollableFrame(main, fg_color="transparent")
+    scroll.pack(fill="both", expand=True)
+
+    if counts.get("total_alerts", 0) == 0:
+        empty_card = ctk.CTkFrame(scroll, fg_color=WHITE, corner_radius=15)
+        empty_card.pack(fill="x", pady=30, padx=5)
+        ctk.CTkLabel(
+            empty_card,
+            text="You're all caught up!",
+            font=("Arial", 20, "bold"),
+            text_color="#27AE60"
+        ).pack(pady=(30, 8))
+        ctk.CTkLabel(
+            empty_card,
+            text="No overdue, due today, or upcoming revisions in the next 7 days.",
+            font=("Arial", 14),
+            text_color=MUTED
+        ).pack(pady=(0, 20))
+        ctk.CTkButton(
+            empty_card,
+            text="Open Revision Schedule",
+            fg_color=LIGHT_PURPLE,
+            hover_color="#DCD4FF",
+            text_color=PURPLE,
+            height=38,
+            command=lambda: show_page("Revision Schedule")
+        ).pack(pady=(0, 30))
+        return
+
+    def render_alert_group(title, items, badge_color, button_text):
+        if not items:
+            return
+        ctk.CTkLabel(
+            scroll,
+            text=f"{title} ({len(items)})",
+            font=("Arial", 19, "bold"),
+            text_color=TEXT
+        ).pack(anchor="w", pady=(12, 8), padx=4)
+
+        for item in items:
+            card = ctk.CTkFrame(scroll, fg_color=WHITE, corner_radius=14)
+            card.pack(fill="x", pady=6, padx=4)
+
+            left = ctk.CTkFrame(card, fg_color="transparent")
+            left.pack(side="left", fill="both", expand=True, padx=18, pady=14)
+
+            badge_row = ctk.CTkFrame(left, fg_color="transparent")
+            badge_row.pack(anchor="w", pady=(0, 6))
+
+            if item["type"] == "OVERDUE":
+                badge_lbl = f"OVERDUE • {item['days_overdue']}d"
+            elif item["type"] == "DUE_TODAY":
+                badge_lbl = "DUE TODAY"
+            else:
+                badge_lbl = f"IN {item['days_until_due']} DAY{'S' if item['days_until_due'] != 1 else ''}"
+
+            ctk.CTkLabel(
+                badge_row,
+                text=badge_lbl,
+                font=("Arial", 11, "bold"),
+                text_color=WHITE,
+                fg_color=badge_color,
+                corner_radius=6
+            ).pack(side="left", ipadx=8, ipady=3)
+
+            ctk.CTkLabel(
+                badge_row,
+                text=f"  {item['subject_name']}",
+                font=("Arial", 13, "bold"),
+                text_color=MUTED
+            ).pack(side="left", padx=6)
+
+            ctk.CTkLabel(
+                left,
+                text=item["topic_name"],
+                font=("Arial", 17, "bold"),
+                text_color=TEXT
+            ).pack(anchor="w")
+
+            ctk.CTkLabel(
+                left,
+                text=item["message"],
+                font=("Arial", 13),
+                text_color=MUTED,
+                wraplength=650,
+                justify="left"
+            ).pack(anchor="w", pady=(4, 0))
+
+            ctk.CTkButton(
+                card,
+                text=button_text,
+                width=135,
+                height=38,
+                corner_radius=10,
+                fg_color=PURPLE,
+                hover_color="#5544B8",
+                font=("Arial", 13, "bold"),
+                command=lambda tid=item["topic_id"], aq=item.get("available_questions", 0): quick_start_topic_revision(tid, aq)
+            ).pack(side="right", padx=18)
+
+    render_alert_group("Overdue Revisions", overdue, "#E74C3C", "Revise Now →")
+    render_alert_group("Due Today", due_today, "#F39C12", "Start Revision →")
+    render_alert_group("Upcoming Revisions (Next 7 Days)", upcoming, "#27AE60", "Practice Early →")
+
+
+# ---------------- DASHBOARD PAGE ----------------
+
+def show_dashboard():
+
+    ctk.CTkLabel(
+        main,
+        text="Dashboard",
+        font=("Arial", 30, "bold"),
+        text_color=TEXT
+    ).pack(anchor="w", pady=(15, 4))
+
+    ctk.CTkLabel(
+        main,
+        text="Your study overview, urgent reminders, and recent revision activity.",
+        font=("Arial", 14),
+        text_color=MUTED
+    ).pack(anchor="w", pady=(0, 18))
+
+    analytics = get_analytics_dashboard(CURRENT_USER_ID)
+    notif_data = get_revision_notifications(CURRENT_USER_ID)
+    history_data = get_revision_history(CURRENT_USER_ID)
+
+    refresh_notification_badge()
+
+    summary = analytics.get("summary", {}) if "error" not in analytics else {}
+    notif_counts = notif_data.get("counts", {}) if "error" not in notif_data else {}
+    urgent_items = []
+    if "error" not in notif_data:
+        urgent_items = notif_data.get("overdue", []) + notif_data.get("due_today", [])
+
+    recent_history = (
+        history_data.get("history", [])[:4]
+        if "error" not in history_data else []
+    )
+
+    scroll = ctk.CTkScrollableFrame(main, fg_color="transparent")
+    scroll.pack(fill="both", expand=True)
+
+    # Hero Welcome + Reminder Banner
+    overdue_n = notif_counts.get("overdue_count", 0)
+    due_today_n = notif_counts.get("due_today_count", 0)
+
+    if overdue_n > 0 or due_today_n > 0:
+        hero_msg = (
+            f"You have {overdue_n} overdue and {due_today_n} due-today topic(s) ready for revision."
+        )
+    else:
+        hero_msg = "You're all caught up on scheduled revisions. Keep building momentum!"
+
+    hero = ctk.CTkFrame(scroll, fg_color=PURPLE, corner_radius=18)
+    hero.pack(fill="x", pady=(0, 18))
+
+    hero_inner = ctk.CTkFrame(hero, fg_color="transparent")
+    hero_inner.pack(fill="x", padx=25, pady=22)
+
+    ctk.CTkLabel(
+        hero_inner,
+        text="Welcome back to RecallBox",
+        font=("Arial", 23, "bold"),
+        text_color=WHITE
+    ).pack(anchor="w")
+
+    ctk.CTkLabel(
+        hero_inner,
+        text=hero_msg,
+        font=("Arial", 14),
+        text_color="#E8E3FF"
+    ).pack(anchor="w", pady=(6, 14))
+
+    hero_btns = ctk.CTkFrame(hero_inner, fg_color="transparent")
+    hero_btns.pack(anchor="w")
+
+    ctk.CTkButton(
+        hero_btns,
+        text="▶ Start Revision",
+        fg_color=WHITE,
+        text_color=PURPLE,
+        hover_color="#E8E3FF",
+        height=40,
+        font=("Arial", 14, "bold"),
+        command=show_revision_mode_popup
+    ).pack(side="left", padx=(0, 10))
+
+    ctk.CTkButton(
+        hero_btns,
+        text="View Analytics",
+        fg_color="#5544B8",
+        text_color=WHITE,
+        hover_color="#4636A3",
+        height=40,
+        font=("Arial", 13, "bold"),
+        command=lambda: show_page("Analytics")
+    ).pack(side="left")
+
+    # 4 KPI Cards
+    kpi_row = ctk.CTkFrame(scroll, fg_color="transparent")
+    kpi_row.pack(fill="x", pady=(0, 18))
+
+    kpis = [
+        ("Questions Attempted", str(summary.get("total_questions_attempted", 0)), f"{summary.get('total_questions_available', 0)} in bank"),
+        ("Overall Accuracy", f"{summary.get('overall_accuracy', 0)}%", f"{summary.get('correct_answers', 0)} correct"),
+        ("Topics Due", str(summary.get("due_topics_count", 0)), f"{overdue_n} overdue"),
+        ("Sessions Completed", str(summary.get("completed_sessions", 0)), f"{summary.get('total_sessions', 0)} total"),
+    ]
+
+    for idx, (title, val, sub) in enumerate(kpis):
+        card = ctk.CTkFrame(kpi_row, fg_color=WHITE, corner_radius=14, height=115)
+        padx = (0, 6) if idx == 0 else ((6, 0) if idx == 3 else 6)
+        card.pack(side="left", fill="both", expand=True, padx=padx)
+        card.pack_propagate(False)
+
+        ctk.CTkLabel(card, text=title, font=("Arial", 13), text_color=MUTED).pack(anchor="w", padx=16, pady=(14, 2))
+        ctk.CTkLabel(card, text=val, font=("Arial", 26, "bold"), text_color=PURPLE).pack(anchor="w", padx=16)
+        ctk.CTkLabel(card, text=sub, font=("Arial", 11), text_color=MUTED).pack(anchor="w", padx=16)
+
+    # Lower 2-Column Section: Reminders + Recent History
+    columns = ctk.CTkFrame(scroll, fg_color="transparent")
+    columns.pack(fill="both", expand=True)
+    columns.grid_columnconfigure((0, 1), weight=1)
+
+    # Left: Due & Overdue Reminders
+    rem_panel = ctk.CTkFrame(columns, fg_color=WHITE, corner_radius=15)
+    rem_panel.grid(row=0, column=0, sticky="nsew", padx=(0, 8), pady=4)
+
+    rem_hdr = ctk.CTkFrame(rem_panel, fg_color="transparent")
+    rem_hdr.pack(fill="x", padx=18, pady=(16, 10))
+    ctk.CTkLabel(rem_hdr, text="Revision Reminders", font=("Arial", 18, "bold"), text_color=TEXT).pack(side="left")
+    ctk.CTkButton(
+        rem_hdr,
+        text="See All →",
+        width=85,
+        height=28,
+        fg_color=LIGHT_PURPLE,
+        hover_color="#DCD4FF",
+        text_color=PURPLE,
+        font=("Arial", 12, "bold"),
+        command=lambda: show_page("Notifications")
+    ).pack(side="right")
+
+    if not urgent_items:
+        ctk.CTkLabel(
+            rem_panel,
+            text="No overdue or due-today topics.\nCheck 'Revision Schedule' for upcoming dates.",
+            font=("Arial", 13),
+            text_color=MUTED
+        ).pack(pady=35, padx=20)
+    else:
+        for item in urgent_items[:4]:
+            row = ctk.CTkFrame(rem_panel, fg_color=BG, corner_radius=10)
+            row.pack(fill="x", padx=16, pady=5)
+
+            badge_c = "#E74C3C" if item["type"] == "OVERDUE" else "#F39C12"
+            badge_t = f"OVERDUE {item['days_overdue']}d" if item["type"] == "OVERDUE" else "DUE TODAY"
+
+            info = ctk.CTkFrame(row, fg_color="transparent")
+            info.pack(side="left", fill="x", expand=True, padx=12, pady=10)
+            ctk.CTkLabel(info, text=item["topic_name"], font=("Arial", 14, "bold"), text_color=TEXT).pack(anchor="w")
+            ctk.CTkLabel(info, text=f"{item['subject_name']}  •  {badge_t}", font=("Arial", 11, "bold"), text_color=badge_c).pack(anchor="w")
+
+            ctk.CTkButton(
+                row,
+                text="Revise",
+                width=75,
+                height=30,
+                fg_color=PURPLE,
+                hover_color="#5544B8",
+                command=lambda tid=item["topic_id"], aq=item.get("available_questions", 0): quick_start_topic_revision(tid, aq)
+            ).pack(side="right", padx=12)
+
+    # Right: Recent Revision Sessions
+    rec_panel = ctk.CTkFrame(columns, fg_color=WHITE, corner_radius=15)
+    rec_panel.grid(row=0, column=1, sticky="nsew", padx=(8, 0), pady=4)
+
+    rec_hdr = ctk.CTkFrame(rec_panel, fg_color="transparent")
+    rec_hdr.pack(fill="x", padx=18, pady=(16, 10))
+    ctk.CTkLabel(rec_hdr, text="Recent Sessions", font=("Arial", 18, "bold"), text_color=TEXT).pack(side="left")
+    ctk.CTkButton(
+        rec_hdr,
+        text="History →",
+        width=85,
+        height=28,
+        fg_color=LIGHT_PURPLE,
+        hover_color="#DCD4FF",
+        text_color=PURPLE,
+        font=("Arial", 12, "bold"),
+        command=lambda: show_page("Revision History")
+    ).pack(side="right")
+
+    if not recent_history:
+        ctk.CTkLabel(
+            rec_panel,
+            text="No revision sessions recorded yet.\nStart your first revision session above!",
+            font=("Arial", 13),
+            text_color=MUTED
+        ).pack(pady=35, padx=20)
+    else:
+        for sess in recent_history:
+            row = ctk.CTkFrame(rec_panel, fg_color=BG, corner_radius=10)
+            row.pack(fill="x", padx=16, pady=5)
+
+            info = ctk.CTkFrame(row, fg_color="transparent")
+            info.pack(side="left", fill="x", expand=True, padx=12, pady=10)
+            ctk.CTkLabel(info, text=sess["topic_name"], font=("Arial", 14, "bold"), text_color=TEXT).pack(anchor="w")
+            ctk.CTkLabel(
+                info,
+                text=f"{sess['revision_mode'].replace('_', ' ').title()}  •  {sess['correct_answers']}/{sess['total_questions']} ({sess['accuracy']}%)",
+                font=("Arial", 12),
+                text_color=MUTED
+            ).pack(anchor="w")
+
+            ctk.CTkButton(
+                row,
+                text="Details",
+                width=75,
+                height=30,
+                fg_color=LIGHT_PURPLE,
+                hover_color="#DCD4FF",
+                text_color=PURPLE,
+                command=lambda sid=sess["session_id"]: show_session_details(sid)
+            ).pack(side="right", padx=12)
+
+
+# ---------------- ANALYTICS DASHBOARD PAGE ----------------
+
+def _perf_color(accuracy):
+    if accuracy < 50:
+        return "#E74C3C"
+    if accuracy < 75:
+        return "#F39C12"
+    return "#27AE60"
+
+
+def show_analytics_page():
+
+    header_row = ctk.CTkFrame(main, fg_color="transparent")
+    header_row.pack(fill="x", pady=(15, 5))
+
+    ctk.CTkLabel(
+        header_row,
+        text="Analytics Dashboard",
+        font=("Arial", 30, "bold"),
+        text_color=TEXT
+    ).pack(side="left")
+
+    ctk.CTkButton(
+        header_row,
+        text="⟳ Refresh",
+        width=110,
+        height=35,
+        fg_color=PURPLE,
+        hover_color="#5544B8",
+        command=lambda: show_page("Analytics")
+    ).pack(side="right")
+
+    ctk.CTkLabel(
+        main,
+        text="Analyze your accuracy, subject-wise and topic-wise performance, and progress trends.",
+        font=("Arial", 14),
+        text_color=MUTED
+    ).pack(anchor="w", pady=(0, 15))
+
+    data = get_analytics_dashboard(CURRENT_USER_ID)
+    if "error" in data:
+        messagebox.showerror("Error", str(data["error"]))
+        return
+
+    summary = data.get("summary", {})
+    subjects_perf = data.get("subject_performance", [])
+    topics_perf = data.get("topic_performance", [])
+    trends = data.get("performance_trends", [])
+
+    scroll = ctk.CTkScrollableFrame(main, fg_color="transparent")
+    scroll.pack(fill="both", expand=True)
+
+    # Top 4 KPI Cards
+    kpi_row = ctk.CTkFrame(scroll, fg_color="transparent")
+    kpi_row.pack(fill="x", pady=(0, 15))
+
+    total_attempted = summary.get("total_questions_attempted", 0)
+    correct_n = summary.get("correct_answers", 0)
+    incorrect_n = summary.get("incorrect_answers", 0)
+    overall_acc = summary.get("overall_accuracy", 0.0)
+    avg_time = summary.get("average_time", 0.0)
+
+    kpis = [
+        ("Questions Attempted", str(total_attempted), f"{summary.get('unique_questions_attempted', 0)} unique questions", PURPLE),
+        ("Overall Accuracy", f"{overall_acc}%", f"Across {summary.get('total_sessions', 0)} sessions", _perf_color(overall_acc) if total_attempted > 0 else PURPLE),
+        ("Correct / Incorrect", f"{correct_n} / {incorrect_n}", "Total answered breakdown", "#27AE60"),
+        ("Avg. Answer Time", f"{avg_time}s", f"Total questions in bank: {summary.get('total_questions_available', 0)}", PURPLE),
+    ]
+
+    for idx, (label, val, sub, color) in enumerate(kpis):
+        card = ctk.CTkFrame(kpi_row, fg_color=WHITE, corner_radius=14, height=115)
+        padx = (0, 6) if idx == 0 else ((6, 0) if idx == 3 else 6)
+        card.pack(side="left", fill="both", expand=True, padx=padx)
+        card.pack_propagate(False)
+
+        ctk.CTkLabel(card, text=label, font=("Arial", 13), text_color=MUTED).pack(anchor="w", padx=16, pady=(14, 2))
+        ctk.CTkLabel(card, text=val, font=("Arial", 25, "bold"), text_color=color).pack(anchor="w", padx=16)
+        ctk.CTkLabel(card, text=sub, font=("Arial", 11), text_color=MUTED).pack(anchor="w", padx=16)
+
+    if total_attempted == 0:
+        empty_card = ctk.CTkFrame(scroll, fg_color=WHITE, corner_radius=15)
+        empty_card.pack(fill="x", pady=20, padx=4)
+        ctk.CTkLabel(
+            empty_card,
+            text="No answer attempts recorded yet.",
+            font=("Arial", 18, "bold"),
+            text_color=TEXT
+        ).pack(pady=(28, 6))
+        ctk.CTkLabel(
+            empty_card,
+            text="Complete a revision session to unlock charts, subject breakdowns, and performance trends.",
+            font=("Arial", 14),
+            text_color=MUTED
+        ).pack(pady=(0, 18))
+        ctk.CTkButton(
+            empty_card,
+            text="▶ Start Revision",
+            fg_color=PURPLE,
+            hover_color="#5544B8",
+            height=40,
+            command=show_revision_mode_popup
+        ).pack(pady=(0, 28))
+        return
+
+    # Charts Row 1: Performance Trend (Left) + Correct vs Incorrect Donut (Right)
+    charts_row = ctk.CTkFrame(scroll, fg_color="transparent")
+    charts_row.pack(fill="x", pady=(0, 15))
+    charts_row.grid_columnconfigure(0, weight=3)
+    charts_row.grid_columnconfigure(1, weight=2)
+
+    # Trend Chart Card
+    trend_card = ctk.CTkFrame(charts_row, fg_color=WHITE, corner_radius=15)
+    trend_card.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+    ctk.CTkLabel(
+        trend_card,
+        text="Performance Trend (Accuracy Over Sessions)",
+        font=("Arial", 16, "bold"),
+        text_color=TEXT
+    ).pack(anchor="w", padx=18, pady=(14, 4))
+
+    if trends:
+        fig1 = Figure(figsize=(5.6, 2.8), dpi=96, facecolor=WHITE)
+        ax1 = fig1.add_subplot(111)
+        ax1.set_facecolor(WHITE)
+
+        x_labels = [f"S{t['session_id']}\n{t['short_date']}" for t in trends[-10:]]
+        y_vals = [t["accuracy"] for t in trends[-10:]]
+        x_idx = list(range(len(x_labels)))
+
+        ax1.plot(x_idx, y_vals, marker="o", color=PURPLE, linewidth=2.4, markersize=6)
+        ax1.fill_between(x_idx, y_vals, color=LIGHT_PURPLE, alpha=0.7)
+        ax1.axhline(75, color="#27AE60", linestyle="--", linewidth=1, alpha=0.7, label="Target (75%)")
+        ax1.set_ylim(0, 108)
+        ax1.set_xticks(x_idx)
+        ax1.set_xticklabels(x_labels, fontsize=8, color=MUTED)
+        ax1.tick_params(axis="y", labelsize=8, colors=MUTED)
+        ax1.set_ylabel("Accuracy %", fontsize=9, color=MUTED)
+        ax1.spines["top"].set_visible(False)
+        ax1.spines["right"].set_visible(False)
+        ax1.spines["left"].set_color("#E2E0F0")
+        ax1.spines["bottom"].set_color("#E2E0F0")
+        ax1.grid(axis="y", linestyle=":", alpha=0.5)
+        ax1.legend(loc="lower right", frameon=False, fontsize=8)
+        fig1.tight_layout()
+
+        canvas1 = FigureCanvasTkAgg(fig1, master=trend_card)
+        canvas1.draw()
+        canvas1.get_tk_widget().pack(fill="both", expand=True, padx=10, pady=(0, 12))
+    else:
+        ctk.CTkLabel(
+            trend_card,
+            text="Complete at least one session with attempts to view trends.",
+            font=("Arial", 13),
+            text_color=MUTED
+        ).pack(pady=60)
+
+    # Donut Chart Card: Correct vs Incorrect
+    donut_card = ctk.CTkFrame(charts_row, fg_color=WHITE, corner_radius=15)
+    donut_card.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
+    ctk.CTkLabel(
+        donut_card,
+        text="Correct vs Incorrect Answers",
+        font=("Arial", 16, "bold"),
+        text_color=TEXT
+    ).pack(anchor="w", padx=18, pady=(14, 4))
+
+    fig2 = Figure(figsize=(3.8, 2.8), dpi=96, facecolor=WHITE)
+    ax2 = fig2.add_subplot(111)
+    ax2.set_facecolor(WHITE)
+
+    sizes = [correct_n, incorrect_n]
+    colors = ["#27AE60", "#E74C3C"]
+    labels = [f"Correct ({correct_n})", f"Incorrect ({incorrect_n})"]
+    ax2.pie(
+        sizes,
+        labels=labels,
+        colors=colors,
+        startangle=90,
+        wedgeprops={"width": 0.42, "edgecolor": WHITE, "linewidth": 2},
+        textprops={"fontsize": 9, "color": TEXT}
+    )
+    ax2.text(0, 0, f"{overall_acc}%", ha="center", va="center", fontsize=14, fontweight="bold", color=PURPLE)
+    fig2.tight_layout()
+
+    canvas2 = FigureCanvasTkAgg(fig2, master=donut_card)
+    canvas2.draw()
+    canvas2.get_tk_widget().pack(fill="both", expand=True, padx=10, pady=(0, 12))
+
+    # Subject-wise Bar Chart & Cards
+    attempted_subjects = [s for s in subjects_perf if s["total_attempts"] > 0]
+    if attempted_subjects:
+        subj_chart_card = ctk.CTkFrame(scroll, fg_color=WHITE, corner_radius=15)
+        subj_chart_card.pack(fill="x", pady=(0, 15))
+        ctk.CTkLabel(
+            subj_chart_card,
+            text="Subject-Wise Accuracy Comparison",
+            font=("Arial", 16, "bold"),
+            text_color=TEXT
+        ).pack(anchor="w", padx=18, pady=(14, 4))
+
+        fig3 = Figure(figsize=(8.5, 2.5), dpi=96, facecolor=WHITE)
+        ax3 = fig3.add_subplot(111)
+        ax3.set_facecolor(WHITE)
+
+        s_names = [s["subject_name"] for s in attempted_subjects]
+        s_accs = [s["accuracy"] for s in attempted_subjects]
+        s_colors = [_perf_color(a) for a in s_accs]
+
+        bars = ax3.barh(s_names, s_accs, color=s_colors, height=0.55)
+        ax3.set_xlim(0, 110)
+        ax3.set_xlabel("Accuracy (%)", fontsize=9, color=MUTED)
+        ax3.tick_params(axis="both", labelsize=9, colors=TEXT)
+        ax3.spines["top"].set_visible(False)
+        ax3.spines["right"].set_visible(False)
+        ax3.spines["left"].set_color("#E2E0F0")
+        ax3.spines["bottom"].set_color("#E2E0F0")
+        for bar, acc in zip(bars, s_accs):
+            ax3.text(acc + 1.5, bar.get_y() + bar.get_height() / 2, f"{acc}%", va="center", fontsize=9, color=TEXT, fontweight="bold")
+        fig3.tight_layout()
+
+        canvas3 = FigureCanvasTkAgg(fig3, master=subj_chart_card)
+        canvas3.draw()
+        canvas3.get_tk_widget().pack(fill="x", padx=10, pady=(0, 12))
+
+    # Subject-wise Performance Details
+    ctk.CTkLabel(
+        scroll,
+        text="Subject-Wise Performance",
+        font=("Arial", 20, "bold"),
+        text_color=TEXT
+    ).pack(anchor="w", pady=(8, 8))
+
+    for subj in subjects_perf:
+        s_card = ctk.CTkFrame(scroll, fg_color=WHITE, corner_radius=14)
+        s_card.pack(fill="x", pady=5)
+
+        s_top = ctk.CTkFrame(s_card, fg_color="transparent")
+        s_top.pack(fill="x", padx=18, pady=(12, 4))
+
+        ctk.CTkLabel(s_top, text=subj["subject_name"], font=("Arial", 16, "bold"), text_color=TEXT).pack(side="left")
+        s_acc = subj["accuracy"]
+        s_col = _perf_color(s_acc) if subj["total_attempts"] > 0 else MUTED
+        ctk.CTkLabel(s_top, text=f"{s_acc}% Accuracy", font=("Arial", 14, "bold"), text_color=s_col).pack(side="right")
+
+        ctk.CTkLabel(
+            s_card,
+            text=(
+                f"Topics: {subj['topic_count']}  •  Attempts: {subj['total_attempts']}  •  "
+                f"Correct: {subj['correct_answers']}  •  Incorrect: {subj['incorrect_answers']}  •  "
+                f"Avg Time: {subj['average_time']}s"
+            ),
+            font=("Arial", 12),
+            text_color=MUTED
+        ).pack(anchor="w", padx=18, pady=(0, 8))
+
+        bar = ctk.CTkProgressBar(s_card, height=10, corner_radius=6, progress_color=s_col)
+        bar.pack(fill="x", padx=18, pady=(0, 12))
+        bar.set(max(0.0, min(s_acc / 100.0, 1.0)))
+
+    # Topic-wise Performance Details
+    ctk.CTkLabel(
+        scroll,
+        text="Topic-Wise Performance",
+        font=("Arial", 20, "bold"),
+        text_color=TEXT
+    ).pack(anchor="w", pady=(16, 8))
+
+    for topic in topics_perf:
+        t_card = ctk.CTkFrame(scroll, fg_color=WHITE, corner_radius=14)
+        t_card.pack(fill="x", pady=5)
+
+        t_top = ctk.CTkFrame(t_card, fg_color="transparent")
+        t_top.pack(fill="x", padx=18, pady=(12, 4))
+
+        ctk.CTkLabel(
+            t_top,
+            text=f"{topic['topic_name']}  ({topic['subject_name']})",
+            font=("Arial", 15, "bold"),
+            text_color=TEXT
+        ).pack(side="left")
+
+        prio = topic["revision_priority"]
+        prio_col = "#E74C3C" if prio == "HIGH" else ("#F39C12" if prio == "MEDIUM" else "#27AE60")
+        ctk.CTkLabel(
+            t_top,
+            text=f"{prio} PRIORITY",
+            font=("Arial", 10, "bold"),
+            text_color=WHITE,
+            fg_color=prio_col,
+            corner_radius=6
+        ).pack(side="right", ipadx=8, ipady=3)
+
+        t_acc = topic["accuracy"]
+        t_col = _perf_color(t_acc) if topic["total_attempts"] > 0 else MUTED
+
+        mid = ctk.CTkFrame(t_card, fg_color="transparent")
+        mid.pack(fill="x", padx=18, pady=(2, 8))
+        ctk.CTkLabel(
+            mid,
+            text=(
+                f"Attempts: {topic['total_attempts']}  •  Correct: {topic['correct_answers']}  •  "
+                f"Incorrect: {topic['incorrect_answers']}  •  Accuracy: {t_acc}%  •  "
+                f"Avg Time: {topic['average_time']}s"
+            ),
+            font=("Arial", 12),
+            text_color=MUTED
+        ).pack(side="left")
+
+        ctk.CTkButton(
+            mid,
+            text="Practice →",
+            width=95,
+            height=28,
+            fg_color=LIGHT_PURPLE,
+            hover_color="#DCD4FF",
+            text_color=PURPLE,
+            font=("Arial", 12, "bold"),
+            command=lambda tid=topic["topic_id"], aq=topic["available_questions"]: quick_start_topic_revision(tid, aq)
+        ).pack(side="right")
+
+        t_bar = ctk.CTkProgressBar(t_card, height=8, corner_radius=5, progress_color=t_col)
+        t_bar.pack(fill="x", padx=18, pady=(0, 12))
+        t_bar.set(max(0.0, min(t_acc / 100.0, 1.0)))
 
 
 # ---------------- PAGE NAVIGATION ----------------
@@ -1916,9 +2838,14 @@ def show_page(page_name):
 
     clear_main()
 
-    if page_name == "My Subjects":
+    if page_name == "Dashboard":
+
+        show_dashboard()
+
+    elif page_name == "My Subjects":
 
         show_my_subjects(main)
+
     elif page_name == "Revision History":
 
         show_revision_history()
@@ -1934,6 +2861,14 @@ def show_page(page_name):
         heading.pack(anchor="w", pady=(15, 5))
 
         show_revision_schedule()
+
+    elif page_name == "Notifications":
+
+        show_notifications_page()
+
+    elif page_name == "Analytics":
+
+        show_analytics_page()
 
     elif page_name == "Start Revision":
 
@@ -1957,30 +2892,17 @@ def show_page(page_name):
 
         show_revision_home()
 
-    else:
-
-        heading = ctk.CTkLabel(
-            main,
-            text=page_name,
-            font=("Arial", 30, "bold"),
-            text_color=TEXT
-        )
-
-        heading.pack(anchor="w", pady=(15, 5))
-
-        placeholder = ctk.CTkLabel(
-            main,
-            text=f"{page_name} page coming soon!",
-            font=("Arial", 18),
-            text_color=MUTED
-        )
-
-        placeholder.pack(pady=100)
-
 
 # ---------------- START REVISION HOME ----------------
 
 def show_revision_home():
+
+    analytics = get_analytics_dashboard(CURRENT_USER_ID)
+    summary = analytics.get("summary", {}) if "error" not in analytics else {}
+
+    notif_data = get_revision_notifications(CURRENT_USER_ID)
+    notif_counts = notif_data.get("counts", {}) if "error" not in notif_data else {}
+    urgent_count = notif_counts.get("urgent_count", 0)
 
     # Welcome Card
     welcome = ctk.CTkFrame(
@@ -1990,7 +2912,7 @@ def show_revision_home():
         height=180
     )
 
-    welcome.pack(fill="x", pady=(0, 25))
+    welcome.pack(fill="x", pady=(0, 20))
     welcome.pack_propagate(False)
 
     ctk.CTkLabel(
@@ -2017,7 +2939,28 @@ def show_revision_home():
         command=show_revision_mode_popup
     ).pack(anchor="w", padx=25, pady=12)
 
-    # Statistics
+    if urgent_count > 0:
+        alert_bar = ctk.CTkFrame(main, fg_color=LIGHT_PURPLE, corner_radius=12)
+        alert_bar.pack(fill="x", pady=(0, 18))
+
+        ctk.CTkLabel(
+            alert_bar,
+            text=f"Reminder: {urgent_count} topic{'s are' if urgent_count != 1 else ' is'} due or overdue for revision.",
+            font=("Arial", 13, "bold"),
+            text_color=PURPLE
+        ).pack(side="left", padx=18, pady=12)
+
+        ctk.CTkButton(
+            alert_bar,
+            text="View Reminders →",
+            width=140,
+            height=32,
+            fg_color=PURPLE,
+            hover_color="#5544B8",
+            command=lambda: show_page("Notifications")
+        ).pack(side="right", padx=16, pady=8)
+
+    # Statistics (live from backend)
     stats = ctk.CTkFrame(
         main,
         fg_color="transparent"
@@ -2025,10 +2968,15 @@ def show_revision_home():
 
     stats.pack(fill="x", pady=5)
 
+    total_q = summary.get("total_questions_available", 0)
+    accuracy_val = summary.get("overall_accuracy", 0.0)
+    due_val = summary.get("due_topics_count", 0)
+    total_attempts = summary.get("total_questions_attempted", 0)
+
     cards = [
-        ("Questions", "120", "Total questions"),
-        ("Accuracy", "85%", "Overall performance"),
-        ("Topics Due", "08", "Need revision"),
+        ("Questions", str(total_q), f"{total_attempts} attempts recorded"),
+        ("Accuracy", f"{accuracy_val}%", "Overall performance"),
+        ("Topics Due", f"{due_val:02d}", "Need revision"),
     ]
 
     for title, value, description in cards:
@@ -2073,6 +3021,6 @@ def show_revision_home():
 
 # ---------------- START APPLICATION ----------------
 
-show_page("Start Revision")
+show_page("Dashboard")
 
 app.mainloop()

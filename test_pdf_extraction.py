@@ -6,61 +6,67 @@ from revision.pdf_question_extractor import (
 from tkinter import Tk, filedialog
 import json
 
-root = Tk()
-root.withdraw()
 
-pdf_path = filedialog.askopenfilename(
-    title="Select Question Bank PDF",
-    filetypes=[("PDF Files", "*.pdf")]
-)
+def main():
+    root = Tk()
+    root.withdraw()
 
-if pdf_path:
+    pdf_path = filedialog.askopenfilename(
+        title="Select Question Bank PDF",
+        filetypes=[("PDF Files", "*.pdf")]
+    )
 
-    result = extract_pdf_text(pdf_path)
+    if pdf_path:
 
-    if result["success"]:
+        result = extract_pdf_text(pdf_path)
 
-        extracted_text = result["text"]
+        if result["success"]:
 
-        questions = parse_questions(extracted_text)
+            extracted_text = result["text"]
 
-        print("\n===== EXTRACTED QUESTIONS =====\n")
+            questions = parse_questions(extracted_text)
 
-        for question in questions:
+            print("\n===== EXTRACTED QUESTIONS =====\n")
 
-            print("Question Number:", question["question_number"])
-            print("Question:", question["question_text"])
+            for question in questions:
 
-            print("Options:")
+                print("Question Number:", question["question_number"])
+                print("Question:", question["question_text"])
 
-            for key, value in question["options"].items():
-                print(key, ":", value)
+                print("Options:")
 
-            print("Correct Answer:", question["correct_answer"])
-            print("Explanation:", question["explanation"])
+                for key, value in question["options"].items():
+                    print(key, ":", value)
 
-            print("-" * 50)
+                print("Correct Answer:", question["correct_answer"])
+                print("Explanation:", question["explanation"])
 
-        # Save structured data as JSON
-        with open(
-            "parsed_questions.json",
-            "w",
-            encoding="utf-8"
-        ) as file:
+                print("-" * 50)
 
-            json.dump(
-                questions,
-                file,
-                indent=4,
-                ensure_ascii=False
-            )
+            # Save structured data as JSON
+            with open(
+                "parsed_questions.json",
+                "w",
+                encoding="utf-8"
+            ) as file:
 
-        print("\nQuestions saved to parsed_questions.json")
+                json.dump(
+                    questions,
+                    file,
+                    indent=4,
+                    ensure_ascii=False
+                )
+
+            print("\nQuestions saved to parsed_questions.json")
+
+        else:
+            print("Error:", result["error"])
 
     else:
-        print("Error:", result["error"])
+        print("No PDF selected.")
 
-else:
-    print("No PDF selected.")
+    root.destroy()
 
-root.destroy()
+
+if __name__ == "__main__":
+    main()
