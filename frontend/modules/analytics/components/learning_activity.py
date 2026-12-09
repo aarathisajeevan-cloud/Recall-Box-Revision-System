@@ -3,7 +3,7 @@ from matplotlib.figure import Figure
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 
 
-def create_learning_activity(parent):
+def create_learning_activity(parent, days=None, sessions=None):
 
     # Main container for learning activity
     activity_frame = ctk.CTkFrame(
@@ -30,9 +30,10 @@ def create_learning_activity(parent):
         text_color="#77718F",
     ).pack(anchor="w", padx=20, pady=(0, 10))
 
-    # Sample weekly activity data
-    days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-    sessions = [0, 0, 0, 0, 0, 0, 0]
+    if not days:
+        days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    if not sessions:
+        sessions = [0, 0, 0, 0, 0, 0, 0]
 
     # Create Matplotlib figure
     figure = Figure(figsize=(8, 3), dpi=90)
@@ -43,7 +44,7 @@ def create_learning_activity(parent):
 
     # Create bar chart
     ax.bar(days, sessions, color="#8B79E6", width=0.5)
-    ax.set_ylim(0, 5)
+    ax.set_ylim(0, max(5, max(sessions) + 1))
 
     ax.set_ylabel("Study Sessions", fontsize=9)
     ax.set_title("Weekly Study Activity", fontsize=12, color="#39334F")

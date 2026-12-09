@@ -1,11 +1,17 @@
 
 import customtkinter as ctk
 
+from services.async_ui import run_async
+
 
 class DashboardPage(ctk.CTkFrame):
 
-    def __init__(self, parent):
+    def __init__(self, parent, api_client=None, on_open_revision_planner=None, on_auth_expired=None):
         super().__init__(parent, fg_color="#F7F6FC", corner_radius=0)
+
+        self.api_client = api_client
+        self.on_open_revision_planner = on_open_revision_planner
+        self.on_auth_expired = on_auth_expired
 
         self.pack_propagate(False)
 
@@ -18,13 +24,26 @@ class DashboardPage(ctk.CTkFrame):
         self.container.pack(fill="both", expand=True, padx=22, pady=18)
 
         # Page heading
+        heading_row = ctk.CTkFrame(self.container, fg_color="transparent")
+        heading_row.pack(fill="x", pady=(5, 15))
+
         heading = ctk.CTkLabel(
-            self.container,
+            heading_row,
             text="Dashboard",
             font=("Arial", 27, "bold"),
             text_color="#302A45"
         )
-        heading.pack(anchor="w", pady=(5, 15))
+        heading.pack(side="left")
+
+        self.sync_status_label = ctk.CTkLabel(
+            heading_row,
+            text="",
+            font=("Arial", 12),
+            text_color="#77718F"
+        )
+        self.sync_status_label.pack(side="right", pady=(6, 0))
+
+        self.error_banner = None
 
         # Welcome banner
         self.create_welcome_banner()
@@ -53,6 +72,9 @@ class DashboardPage(ctk.CTkFrame):
         self.create_performance_card(right)
         self.create_sessions_card(right)
         self.create_subjects_card(right)
+
+        if self.api_client is not None:
+            self.refresh_data()
 
     # ------------------------------------------------
     # WELCOME BANNER
@@ -122,15 +144,42 @@ class DashboardPage(ctk.CTkFrame):
 
         card = self.create_section(parent, "Upcoming Revisions")
 
-        revisions = [
-            ("Python", "Data Structures", "Today"),
-            ("Linux", "Shell Scripting", "Tomorrow")
-        ]
+        self.upcoming_list_frame = ctk.CTkFrame(card, fg_color="transparent")
+        self.upcoming_list_frame.pack(fill="x")
 
-        for subject, topic, date in revisions:
+        self._render_upcoming_rows([
+            {"subject_name": "Python", "topic_name": "Data Structures", "label": "Today"},
+            {"subject_name": "Linux", "topic_name": "Shell Scripting", "label": "Tomorrow"},
+        ] if self.api_client is None else [])
 
+        ctk.CTkButton(
+            card,
+            text="View Revision Planner",
+            height=34,
+            fg_color="#6955D9",
+            hover_color="#5743C1",
+            corner_radius=8,
+            command=self._handle_open_planner
+        ).pack(anchor="e", padx=15, pady=15)
+
+    def _render_upcoming_rows(self, items):
+        for w in self.upcoming_list_frame.winfo_children():
+            w.destroy()
+
+        if not items:
+            empty = ctk.CTkFrame(self.upcoming_list_frame, fg_color="#F8F6FF", corner_radius=10)
+            empty.pack(fill="x", padx=15, pady=5)
+            ctk.CTkLabel(
+                empty,
+                text="No upcoming revisions scheduled yet.",
+                font=("Arial", 12),
+                text_color="#77718F"
+            ).pack(anchor="w", padx=12, pady=12)
+            return
+
+        for item in items[:5]:
             row = ctk.CTkFrame(
-                card,
+                self.upcoming_list_frame,
                 fg_color="#F8F6FF",
                 corner_radius=10
             )
@@ -141,33 +190,24 @@ class DashboardPage(ctk.CTkFrame):
 
             ctk.CTkLabel(
                 details,
-                text=subject,
+                text=item.get("subject_name", "General"),
                 font=("Arial", 14, "bold"),
                 text_color="#5140B5"
             ).pack(anchor="w")
 
             ctk.CTkLabel(
                 details,
-                text=topic,
+                text=item.get("topic_name", ""),
                 font=("Arial", 12),
                 text_color="#77718F"
             ).pack(anchor="w")
 
             ctk.CTkLabel(
                 row,
-                text=date,
+                text=item.get("label", ""),
                 font=("Arial", 12, "bold"),
                 text_color="#6955D9"
             ).pack(side="right", padx=12)
-
-        ctk.CTkButton(
-            card,
-            text="View Revision Planner",
-            height=34,
-            fg_color="#6955D9",
-            hover_color="#5743C1",
-            corner_radius=8
-        ).pack(anchor="e", padx=15, pady=15)
 
     # ------------------------------------------------
     # OVERDUE REVISIONS
@@ -177,15 +217,39 @@ class DashboardPage(ctk.CTkFrame):
 
         card = self.create_section(parent, "Pending Revisions")
 
-        overdue = [
-            ("Computer Science", "Computer Networks", "2 days ago"),
-            ("Mathematics", "Probability", "Yesterday")
-        ]
+        self.pending_list_frame = ctk.CTkFrame(card, fg_color="transparent")
+        self.pending_list_frame.pack(fill="x")
 
-        for subject, topic, date in overdue:
+        self._render_pending_rows([
+            {"subject_name": "Computer Science", "topic_name": "Computer Networks", "label": "2 days ago"},
+            {"subject_name": "Mathematics", "topic_name": "Probability", "label": "Yesterday"},
+        ] if self.api_client is None else [])
 
+        ctk.CTkLabel(
+            card,
+            text="Complete overdue revisions to stay on track.",
+            font=("Arial", 11),
+            text_color="#9991A8"
+        ).pack(anchor="w", padx=18, pady=(10, 15))
+
+    def _render_pending_rows(self, items):
+        for w in self.pending_list_frame.winfo_children():
+            w.destroy()
+
+        if not items:
+            empty = ctk.CTkFrame(self.pending_list_frame, fg_color="#FFF8F1", corner_radius=10)
+            empty.pack(fill="x", padx=15, pady=5)
+            ctk.CTkLabel(
+                empty,
+                text="No overdue revisions right now.",
+                font=("Arial", 12),
+                text_color="#77718F"
+            ).pack(anchor="w", padx=12, pady=12)
+            return
+
+        for item in items[:5]:
             row = ctk.CTkFrame(
-                card,
+                self.pending_list_frame,
                 fg_color="#FFF8F1",
                 corner_radius=10
             )
@@ -196,31 +260,24 @@ class DashboardPage(ctk.CTkFrame):
 
             ctk.CTkLabel(
                 details,
-                text=subject,
+                text=item.get("subject_name", "General"),
                 font=("Arial", 14, "bold"),
                 text_color="#51465B"
             ).pack(anchor="w")
 
             ctk.CTkLabel(
                 details,
-                text=topic,
+                text=item.get("topic_name", ""),
                 font=("Arial", 12),
                 text_color="#77718F"
             ).pack(anchor="w")
 
             ctk.CTkLabel(
                 row,
-                text=date,
+                text=item.get("label", ""),
                 font=("Arial", 11, "bold"),
                 text_color="#D97706"
             ).pack(side="right", padx=12)
-
-        ctk.CTkLabel(
-            card,
-            text="Complete overdue revisions to stay on track.",
-            font=("Arial", 11),
-            text_color="#9991A8"
-        ).pack(anchor="w", padx=18, pady=(10, 15))
 
     # ------------------------------------------------
     # OVERALL PERFORMANCE
@@ -230,12 +287,13 @@ class DashboardPage(ctk.CTkFrame):
 
         card = self.create_section(parent, "Overall Performance")
 
-        ctk.CTkLabel(
+        self.performance_value_label = ctk.CTkLabel(
             card,
             text="0%",
             font=("Arial", 38, "bold"),
             text_color="#6955D9"
-        ).pack(pady=(5, 0))
+        )
+        self.performance_value_label.pack(pady=(5, 0))
 
         ctk.CTkLabel(
             card,
@@ -244,7 +302,7 @@ class DashboardPage(ctk.CTkFrame):
             text_color="#77718F"
         ).pack(pady=(0, 15))
 
-        progress = ctk.CTkProgressBar(
+        self.performance_progress = ctk.CTkProgressBar(
             card,
             width=220,
             height=12,
@@ -252,8 +310,8 @@ class DashboardPage(ctk.CTkFrame):
             fg_color="#EEEAFE",
             corner_radius=10
         )
-        progress.pack(padx=20, pady=(0, 20))
-        progress.set(0)
+        self.performance_progress.pack(padx=20, pady=(0, 20))
+        self.performance_progress.set(0)
 
     # ------------------------------------------------
     # COMPLETED STUDY SESSIONS
@@ -263,12 +321,13 @@ class DashboardPage(ctk.CTkFrame):
 
         card = self.create_section(parent, "Study Sessions")
 
-        ctk.CTkLabel(
+        self.sessions_value_label = ctk.CTkLabel(
             card,
             text="0",
             font=("Arial", 38, "bold"),
             text_color="#6955D9"
-        ).pack(pady=(5, 0))
+        )
+        self.sessions_value_label.pack(pady=(5, 0))
 
         ctk.CTkLabel(
             card,
@@ -295,9 +354,108 @@ class DashboardPage(ctk.CTkFrame):
             text_color="#77718F"
         ).pack(side="left")
 
-        ctk.CTkLabel(
+        self.subjects_value_label = ctk.CTkLabel(
             row,
-            text="6",
+            text="6" if self.api_client is None else "0",
             font=("Arial", 22, "bold"),
             text_color="#6955D9"
-        ).pack(side="right")
+        )
+        self.subjects_value_label.pack(side="right")
+
+    # ------------------------------------------------
+    # BACKEND DATA SYNC
+    # ------------------------------------------------
+
+    def _handle_open_planner(self):
+        if self.on_open_revision_planner:
+            self.on_open_revision_planner()
+
+    def _show_error_banner(self, message):
+        if not self.winfo_exists():
+            return
+        if self.error_banner is not None:
+            try:
+                self.error_banner.destroy()
+            except Exception:
+                pass
+        banner = ctk.CTkFrame(
+            self.container,
+            fg_color="#FEECEE",
+            corner_radius=12,
+            border_width=1,
+            border_color="#F5C2C7",
+        )
+        children = self.container.winfo_children()
+        if len(children) > 1:
+            banner.pack(fill="x", pady=(0, 10), before=children[1])
+        else:
+            banner.pack(fill="x", pady=(0, 10))
+        self.error_banner = banner
+
+        ctk.CTkLabel(
+            banner,
+            text=message,
+            font=("Arial", 12, "bold"),
+            text_color="#B42318",
+            wraplength=650,
+            justify="left",
+        ).pack(side="left", padx=14, pady=10)
+
+        ctk.CTkButton(
+            banner,
+            text="Retry",
+            width=72,
+            height=28,
+            fg_color="#6955D9",
+            hover_color="#5743C1",
+            command=self.refresh_data,
+        ).pack(side="right", padx=14, pady=8)
+
+    def _clear_error_banner(self):
+        if self.error_banner is not None:
+            try:
+                self.error_banner.destroy()
+            except Exception:
+                pass
+            self.error_banner = None
+
+    def refresh_data(self):
+        if self.api_client is None or not self.winfo_exists():
+            return
+        self._clear_error_banner()
+        self.sync_status_label.configure(text="Loading summary...")
+
+        run_async(
+            self,
+            self.api_client.get_dashboard_summary,
+            self._on_summary_loaded,
+        )
+
+    def _on_summary_loaded(self, res):
+        if not self.winfo_exists():
+            return
+        if not res.get("ok"):
+            self.sync_status_label.configure(text="")
+            if res.get("auth_error") and self.on_auth_expired:
+                self.on_auth_expired()
+                return
+            self._show_error_banner(res.get("error") or "Could not load dashboard summary.")
+            return
+
+        self.sync_status_label.configure(text="")
+        self.apply_summary(res["data"])
+
+    def apply_summary(self, data):
+        """Update dashboard cards from a /api/dashboard/summary/ payload."""
+        if not self.winfo_exists():
+            return
+        self._render_upcoming_rows(data.get("upcoming_revisions") or [])
+        self._render_pending_rows(data.get("pending_revisions") or [])
+
+        overall = float(data.get("overall_performance") or 0.0)
+        overall_text = f"{int(overall)}%" if overall.is_integer() else f"{overall:.1f}%"
+        self.performance_value_label.configure(text=overall_text)
+        self.performance_progress.set(max(0.0, min(overall / 100.0, 1.0)))
+
+        self.sessions_value_label.configure(text=str(data.get("study_sessions_count", 0)))
+        self.subjects_value_label.configure(text=str(data.get("active_subjects_count", 0)))

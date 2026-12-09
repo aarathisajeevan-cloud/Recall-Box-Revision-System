@@ -1,7 +1,7 @@
 import customtkinter as ctk
 
 
-def create_performance_cards(parent):
+def create_performance_cards(parent, card_stats=None):
 
     stats_frame = ctk.CTkFrame(parent, fg_color="transparent")
     stats_frame.pack(fill="x", pady=10)
@@ -9,11 +9,20 @@ def create_performance_cards(parent):
     for i in range(4):
         stats_frame.grid_columnconfigure(i, weight=1)
 
+    card_stats = card_stats or {}
+    tests_val = str(card_stats.get("tests_attended", 0))
+    avg_raw = card_stats.get("average_marks")
+    avg_val = f"{avg_raw}%" if avg_raw is not None else "—"
+    cons_raw = card_stats.get("consistency")
+    cons_val = f"{cons_raw}%" if cons_raw is not None else "—%"
+    acc_raw = card_stats.get("accuracy")
+    acc_val = f"{acc_raw}%" if acc_raw is not None else "—%"
+
     cards = [
-        ("Tests Attended", "0", "Total tests attempted", "#EEEAFE", "#6955D9"),
-        ("Average Marks", "—", "Across completed tests", "#EAF7F0", "#218653"),
-        ("Consistency", "—%", "Regular study activity", "#FFF5E8", "#B7791F"),
-        ("Accuracy", "—%", "Correct answers", "#EEF4FF", "#4169A8"),
+        ("Tests Attended", tests_val, "Total tests attempted", "#EEEAFE", "#6955D9"),
+        ("Average Marks", avg_val, "Across completed tests", "#EAF7F0", "#218653"),
+        ("Consistency", cons_val, "Regular study activity", "#FFF5E8", "#B7791F"),
+        ("Accuracy", acc_val, "Correct answers", "#EEF4FF", "#4169A8"),
     ]
 
     for column, (title, value, description, bg_color, text_color) in enumerate(cards):
