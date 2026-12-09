@@ -8,6 +8,7 @@ urlpatterns = [
     path('revision-history/', views.revision_history, name='revision_history'),
     path('session-details/',views.revision_session_details,name='revision_session_details'),
     path('smart-revision-topics/',views.smart_revision_topics,name='smart_revision_topics'),
+    path('revision-schedule/',views.get_revision_schedule,name='get_revision_schedule'),
     
 
     # Question Management

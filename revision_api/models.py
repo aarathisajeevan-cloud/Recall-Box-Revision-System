@@ -8,6 +8,11 @@ class RevisionTopic(models.Model):
     topic_name = models.CharField(max_length=100)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    # Smart Revision Scheduling
+    last_revised_at = models.DateTimeField(null=True, blank=True)
+    next_revision_at = models.DateTimeField(null=True, blank=True)
+    revision_interval_days = models.PositiveIntegerField(default=0)
+
     def __str__(self):
         return f"{self.subject_name} - {self.topic_name}"
 

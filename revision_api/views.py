@@ -7,6 +7,7 @@ from .serializers import (QuestionBankSerializer, RevisionSessionSerializer,Ques
 from .models import RevisionSession, Question, AnswerAttempt, RevisionTopic, QuestionBank
 from django.utils import timezone
 from django.db.models import Count, Avg, Q
+from datetime import timedelta
 
 
 # ---------------- QUESTION PRIORITY ALGORITHM ----------------
@@ -744,6 +745,62 @@ def complete_revision_session(request):
     minutes = total_seconds // 60
     seconds = total_seconds % 60
 
+    # ---------------- SMART REVISION SCHEDULING ----------------
+
+    scheduling_data = None
+
+    # Get answers from this session
+    attempts = AnswerAttempt.objects.filter(
+        session=session
+    )
+
+    total_questions = attempts.count()
+
+    if total_questions > 0 and session.topic_id:
+
+        correct_answers = attempts.filter(
+            is_correct=True
+        ).count()
+
+        accuracy = (correct_answers / total_questions) * 100
+
+        # Determine revision interval
+        if accuracy < 40:
+            interval = 1
+
+        elif accuracy < 60:
+            interval = 3
+
+        elif accuracy <= 80:
+            interval = 5
+
+        else:
+            interval = 7
+
+        # Calculate next revision date
+        last_revised = timezone.now()
+
+        next_revision = last_revised + timedelta(days=interval)
+
+        # Update topic schedule
+        topic = RevisionTopic.objects.filter(
+            revision_topic_id=session.topic_id,
+            user_id=session.user_id
+        ).first()
+
+        if topic:
+            topic.last_revised_at = last_revised
+            topic.next_revision_at = next_revision
+            topic.revision_interval_days = interval
+
+            topic.save()
+
+            scheduling_data = {
+                "accuracy": round(accuracy, 2),
+                "revision_interval_days": interval,
+                "next_revision_at": next_revision
+            }
+
     return Response(
         {
             "message": "Revision session completed successfully",
@@ -751,10 +808,89 @@ def complete_revision_session(request):
             "status": session.status,
             "ended_at": session.ended_at,
             "total_seconds": total_seconds,
-            "duration": f"{minutes} min {seconds} sec"
+            "duration": f"{minutes} min {seconds} sec",
+            "scheduling": scheduling_data
         },
         status=status.HTTP_200_OK
     )
+
+# ---------------- SMART REVISION SCHEDULE ----------------
+
+# ---------------- GET REVISION SCHEDULE ----------------
+
+@api_view(['GET'])
+def get_revision_schedule(request):
+
+    user_id = request.query_params.get('user_id')
+
+    if not user_id:
+        return Response(
+            {"error": "User ID is required"},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    today = timezone.localdate()
+
+    # Get all topics belonging to the user
+    all_topics = RevisionTopic.objects.filter(
+        user_id=user_id
+    )
+
+    # Topics with saved revision schedules
+    scheduled_topics = all_topics.filter(
+        next_revision_at__isnull=False
+    ).order_by('next_revision_at')
+
+    # Topics without revision schedules
+    unscheduled_topics = all_topics.filter(
+        next_revision_at__isnull=True
+    )
+
+    due_topics = []
+    upcoming_topics = []
+    unscheduled_list = []
+
+    # Prepare scheduled topics
+    for topic in scheduled_topics:
+
+        topic_data = {
+            "topic_id": topic.revision_topic_id,
+            "subject_name": topic.subject_name,
+            "topic_name": topic.topic_name,
+            "last_revised_at": topic.last_revised_at,
+            "next_revision_at": topic.next_revision_at,
+            "revision_interval_days": topic.revision_interval_days
+        }
+
+        if topic.next_revision_at.date() <= today:
+            due_topics.append(topic_data)
+
+        else:
+            upcoming_topics.append(topic_data)
+
+    # Prepare unscheduled topics
+    for topic in unscheduled_topics:
+
+        unscheduled_list.append({
+            "topic_id": topic.revision_topic_id,
+            "subject_name": topic.subject_name,
+            "topic_name": topic.topic_name,
+            "last_revised_at": topic.last_revised_at,
+            "next_revision_at": None,
+            "revision_interval_days": 0
+        })
+
+    return Response({
+
+        "due_count": len(due_topics),
+        "upcoming_count": len(upcoming_topics),
+        "unscheduled_count": len(unscheduled_list),
+
+        "due_topics": due_topics,
+        "upcoming_topics": upcoming_topics,
+        "unscheduled_topics": unscheduled_list
+
+    }, status=status.HTTP_200_OK)
 
 @api_view(['GET'])
 def question_performance(request):

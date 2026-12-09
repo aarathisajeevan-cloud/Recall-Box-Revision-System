@@ -3,7 +3,7 @@ import customtkinter as ctk
 from tkinter import messagebox
 from api_client import (start_revision_session, get_questions, save_answer_attempt, 
 complete_revision_session,get_topic_details,get_revision_history, get_revision_session_details,get_revision_subjects,
-get_revision_topics,get_topic_performance,get_smart_revision_topics)
+get_revision_topics,get_topic_performance,get_smart_revision_topics,get_revision_schedule)
 from my_subjects_ui import show_my_subjects
 import time
 
@@ -1624,6 +1624,289 @@ def show_revision_history():
     )
 
     display_history()
+
+# ---------------- REVISION SCHEDULE PAGE ----------------
+
+# ---------------- REVISION SCHEDULE PAGE ----------------
+
+def show_revision_schedule():
+
+    user_id = 1
+
+    # Fetch schedule data
+    result = get_revision_schedule(user_id)
+
+    if "error" in result:
+        messagebox.showerror("Error", str(result["error"]))
+        return
+
+    # ---------------- PAGE HEADER ----------------
+
+    header_frame = ctk.CTkFrame(
+        main,
+        fg_color="transparent"
+    )
+    header_frame.pack(fill="x", pady=(0, 15))
+
+    subtitle = ctk.CTkLabel(
+        header_frame,
+        text="Track your due and upcoming revision topics.",
+        font=("Arial", 14),
+        text_color=MUTED
+    )
+    subtitle.pack(side="left")
+
+    # Refresh button
+    refresh_button = ctk.CTkButton(
+        header_frame,
+        text="⟳ Refresh",
+        width=110,
+        height=35,
+        fg_color=PURPLE,
+        hover_color="#5544C0",
+        command=lambda: show_page("Revision Schedule")
+    )
+    refresh_button.pack(side="right")
+
+    # ---------------- SUMMARY CARDS ----------------
+
+    summary_frame = ctk.CTkFrame(
+        main,
+        fg_color="transparent"
+    )
+    summary_frame.pack(fill="x", pady=10)
+
+    due_count = result.get("due_count", 0)
+    upcoming_count = result.get("upcoming_count", 0)
+
+    # Due card
+    due_card = ctk.CTkFrame(
+        summary_frame,
+        fg_color=WHITE,
+        corner_radius=15
+    )
+    due_card.pack(side="left", fill="x", expand=True, padx=(0, 10))
+
+    ctk.CTkLabel(
+        due_card,
+        text=str(due_count),
+        font=("Arial", 30, "bold"),
+        text_color="#E74C3C"
+    ).pack(pady=(15, 0))
+
+    ctk.CTkLabel(
+        due_card,
+        text="Due for Revision",
+        font=("Arial", 14),
+        text_color=MUTED
+    ).pack(pady=(0, 15))
+
+    # Upcoming card
+    upcoming_card = ctk.CTkFrame(
+        summary_frame,
+        fg_color=WHITE,
+        corner_radius=15
+    )
+    upcoming_card.pack(side="left", fill="x", expand=True, padx=(10, 0))
+
+    # Not Scheduled Card
+    unscheduled_count = result.get("unscheduled_count", 0)
+
+    unscheduled_card = ctk.CTkFrame(
+        summary_frame,
+        fg_color=WHITE,
+        corner_radius=15
+    )
+
+    unscheduled_card.pack(
+        side="left",
+        fill="x",
+        expand=True,
+        padx=(10, 0)
+    )
+
+    ctk.CTkLabel(
+        unscheduled_card,
+        text=str(unscheduled_count),
+        font=("Arial", 30, "bold"),
+        text_color=MUTED
+    ).pack(pady=(15, 0))
+
+    ctk.CTkLabel(
+        unscheduled_card,
+        text="Not Scheduled",
+        font=("Arial", 14),
+        text_color=MUTED
+    ).pack(pady=(0, 15))
+
+    ctk.CTkLabel(
+        upcoming_card,
+        text=str(upcoming_count),
+        font=("Arial", 30, "bold"),
+        text_color="#2E9D65"
+    ).pack(pady=(15, 0))
+
+    ctk.CTkLabel(
+        upcoming_card,
+        text="Upcoming Revisions",
+        font=("Arial", 14),
+        text_color=MUTED
+    ).pack(pady=(0, 15))
+
+    # ---------------- TOPIC AREA ----------------
+
+    topic_frame = ctk.CTkScrollableFrame(
+        main,
+        fg_color="transparent"
+    )
+    topic_frame.pack(fill="both", expand=True, pady=15)
+
+    today = time.strftime("%Y-%m-%d")
+
+    # ---------------- DISPLAY TOPICS ----------------
+
+    def display_topics(title, topics):
+
+        section_title = ctk.CTkLabel(
+            topic_frame,
+            text=title,
+            font=("Arial", 20, "bold"),
+            text_color=TEXT
+        )
+        section_title.pack(anchor="w", pady=(15, 10))
+
+        # Empty state
+        if not topics:
+
+            empty_card = ctk.CTkFrame(
+                topic_frame,
+                fg_color=WHITE,
+                corner_radius=12
+            )
+            empty_card.pack(fill="x", pady=5, padx=5)
+
+            ctk.CTkLabel(
+                empty_card,
+                text="No topics available.",
+                font=("Arial", 14),
+                text_color=MUTED
+            ).pack(pady=20)
+
+            return
+
+        for topic in topics:
+
+            next_date = topic.get("next_revision_at", "")
+            last_date = topic.get("last_revised_at", "")
+
+            next_date = next_date[:10] if next_date else "Not available"
+            last_date = last_date[:10] if last_date else "Not available"
+
+            interval = topic.get("revision_interval_days", 0)
+
+            # Determine status
+            if next_date == "Not available":
+                status = "UNKNOWN"
+                status_color = MUTED
+
+            elif next_date < today:
+                status = "OVERDUE"
+                status_color = "#E74C3C"
+
+            elif next_date == today:
+                status = "DUE TODAY"
+                status_color = "#E67E22"
+
+            else:
+                status = "UPCOMING"
+                status_color = "#2E9D65"
+
+            # Topic card
+            card = ctk.CTkFrame(
+                topic_frame,
+                fg_color=WHITE,
+                corner_radius=15
+            )
+            card.pack(fill="x", pady=8, padx=5)
+
+            # Topic name and status
+            top_frame = ctk.CTkFrame(
+                card,
+                fg_color="transparent"
+            )
+            top_frame.pack(fill="x", padx=18, pady=(15, 8))
+
+            ctk.CTkLabel(
+                top_frame,
+                text=topic.get("topic_name", "Unknown Topic"),
+                font=("Arial", 18, "bold"),
+                text_color=TEXT
+            ).pack(side="left")
+
+            ctk.CTkLabel(
+                top_frame,
+                text=status,
+                font=("Arial", 11, "bold"),
+                text_color=WHITE,
+                fg_color=status_color,
+                corner_radius=8
+            ).pack(side="right", padx=5, ipadx=10, ipady=5)
+
+            # Subject
+            ctk.CTkLabel(
+                card,
+                text=f"Subject: {topic.get('subject_name', 'Unknown')}",
+                font=("Arial", 13),
+                text_color=MUTED
+            ).pack(anchor="w", padx=18, pady=3)
+
+            # Revision details
+            details = ctk.CTkFrame(
+                card,
+                fg_color=LIGHT_PURPLE,
+                corner_radius=10
+            )
+            details.pack(fill="x", padx=18, pady=(10, 15))
+
+            ctk.CTkLabel(
+                details,
+                text=f"Last Revised: {last_date}",
+                font=("Arial", 13),
+                text_color=TEXT
+            ).pack(anchor="w", padx=12, pady=(8, 3))
+
+            ctk.CTkLabel(
+                details,
+                text=f"Next Revision: {next_date}",
+                font=("Arial", 13, "bold"),
+                text_color=PURPLE
+            ).pack(anchor="w", padx=12, pady=3)
+
+            ctk.CTkLabel(
+                details,
+                text=f"Revision Interval: {interval} days",
+                font=("Arial", 13),
+                text_color=TEXT
+            ).pack(anchor="w", padx=12, pady=(3, 8))
+
+    # ---------------- DISPLAY SECTIONS ----------------
+
+    display_topics(
+        "Due for Revision",
+        result.get("due_topics", [])
+    )
+
+    display_topics(
+        "Upcoming Revisions",
+        result.get("upcoming_topics", [])
+    )
+
+    display_topics(
+    "Not Scheduled Yet",
+    result.get("unscheduled_topics", [])
+)
+
+
 # ---------------- PAGE NAVIGATION ----------------
 
 def show_page(page_name):
@@ -1639,6 +1922,18 @@ def show_page(page_name):
     elif page_name == "Revision History":
 
         show_revision_history()
+
+    elif page_name == "Revision Schedule":
+
+        heading = ctk.CTkLabel(
+            main,
+            text="Revision Schedule",
+            font=("Arial", 30, "bold"),
+            text_color=TEXT
+        )
+        heading.pack(anchor="w", pady=(15, 5))
+
+        show_revision_schedule()
 
     elif page_name == "Start Revision":
 
